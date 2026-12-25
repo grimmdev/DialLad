@@ -4,6 +4,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'audio_io.dart';
+import 'srtp_session.dart';
 import 'wav_recorder.dart';
 
 /// ITU-T G.711 u-law (PCMU) codec for 8 kHz mono telephony audio.
@@ -112,9 +113,16 @@ class RtpSession {
   double _micGain = 1.0;
   double _speakerGain = 1.0;
   bool _mediaRunning = false;
+  SrtpContext? _txSrtp;
+  SrtpContext? _rxSrtp;
 
   int? get localPort => _socket?.port;
   bool get isMediaRunning => _mediaRunning;
+
+  void configureSrtp({SrtpContext? tx, SrtpContext? rx}) {
+    _txSrtp = tx;
+    _rxSrtp = rx;
+  }
 
   void setMicGain(double gain) => _micGain = gain.clamp(0.0, 2.0);
   void setSpeakerGain(double gain) => _speakerGain = gain.clamp(0.0, 2.0);
@@ -195,7 +203,8 @@ class RtpSession {
 
     _seq = (_seq + 1) & 0xFFFF;
     _timestamp = (_timestamp + pcm.length) & 0xFFFFFFFF;
-    sock.send(packet, addr, port);
+    final wire = _txSrtp != null ? _txSrtp!.protect(packet) : packet;
+    sock.send(wire, addr, port);
   }
 
   void _onSocketEvent(RawSocketEvent event) {
@@ -205,8 +214,8 @@ class RtpSession {
     while (true) {
       final dg = sock.receive();
       if (dg == null) break;
-      final data = dg.data;
-      if (data.length <= 12) continue;
+      final data = _rxSrtp != null ? _rxSrtp!.unprotect(dg.data) : dg.data;
+      if (data == null || data.length <= 12) continue;
       final cc = data[0] & 0x0F;
       final headerLen = 12 + (cc * 4);
       if (data.length <= headerLen) continue;
@@ -232,6 +241,8 @@ class RtpSession {
     _lastPacketAt = null;
     _remoteAddress = null;
     _remotePort = null;
+    _txSrtp = null;
+    _rxSrtp = null;
     await _audioIO?.stop();
     await _sub?.cancel();
     _sub = null;

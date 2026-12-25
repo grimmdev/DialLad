@@ -66,8 +66,106 @@ class _HomeShellState extends State<HomeShell> {
     };
   }
 
-  Widget _buildIncomingBanner(BuildContext context) {
+  Widget _buildIncomingBanner(BuildContext context, {required bool compact}) {
     final theme = Theme.of(context);
+    final caller = controller.activeCallerName ??
+        controller.activeCallNumber ??
+        'Unknown';
+    final sub = controller.activeCallerName != null
+        ? (controller.activeCallNumber ?? '')
+        : '';
+
+    if (compact) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+        child: Material(
+          color: theme.colorScheme.primaryContainer,
+          borderRadius: BorderRadius.circular(20),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    CircleAvatar(
+                      radius: 20,
+                      backgroundColor: Colors.green.withValues(alpha: 0.18),
+                      child: const Icon(Icons.ring_volume, color: Colors.green, size: 20),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Incoming call',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: theme.colorScheme.onPrimaryContainer
+                                  .withValues(alpha: 0.8),
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          Text(
+                            caller,
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.bold,
+                              color: theme.colorScheme.onPrimaryContainer,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          if (sub.isNotEmpty)
+                            Text(
+                              sub,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: theme.colorScheme.onPrimaryContainer
+                                    .withValues(alpha: 0.85),
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: theme.colorScheme.error,
+                          foregroundColor: theme.colorScheme.onError,
+                        ),
+                        onPressed: controller.declineCall,
+                        icon: const Icon(Icons.call_end, size: 18),
+                        label: const Text('Decline'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: Colors.green,
+                          foregroundColor: Colors.white,
+                        ),
+                        onPressed: controller.answerCall,
+                        icon: const Icon(Icons.call, size: 18),
+                        label: const Text('Answer'),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
     return Material(
       color: theme.colorScheme.primaryContainer,
       child: Padding(
@@ -78,13 +176,15 @@ class _HomeShellState extends State<HomeShell> {
             const SizedBox(width: 12),
             Expanded(
               child: Text(
-                controller.activeCallerName != null
-                    ? 'Incoming call: ${controller.activeCallerName} (${controller.activeCallNumber ?? 'Unknown'})'
-                    : 'Incoming call: ${controller.activeCallNumber ?? 'Unknown'}',
+                sub.isNotEmpty
+                    ? 'Incoming call: $caller ($sub)'
+                    : 'Incoming call: $caller',
                 style: theme.textTheme.titleSmall?.copyWith(
                   fontWeight: FontWeight.bold,
                   color: theme.colorScheme.onPrimaryContainer,
                 ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
             ),
             FilledButton.icon(
@@ -151,7 +251,7 @@ class _HomeShellState extends State<HomeShell> {
                 Expanded(
                   child: Column(
                     children: [
-                      if (isIncoming) _buildIncomingBanner(context),
+                      if (isIncoming) _buildIncomingBanner(context, compact: false),
                       Expanded(child: _buildBody(controller.tab)),
                     ],
                   ),
@@ -219,7 +319,7 @@ class _HomeShellState extends State<HomeShell> {
           ),
           body: Column(
             children: [
-              if (isIncoming) _buildIncomingBanner(context),
+              if (isIncoming) _buildIncomingBanner(context, compact: true),
               Expanded(child: _buildBody(controller.tab)),
             ],
           ),

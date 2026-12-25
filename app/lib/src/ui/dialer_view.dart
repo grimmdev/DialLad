@@ -1,4 +1,8 @@
+import 'dart:io' show Platform;
+
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:ooma_client/ooma_client.dart';
 
 import '../state/app_controller.dart';
@@ -328,6 +332,26 @@ class _DialerViewState extends State<DialerView> {
                   ),
                 ],
               ),
+              if (inCall && !kIsWeb && Platform.isAndroid) ...[
+                const SizedBox(height: 14),
+                FilledButton.tonalIcon(
+                  style: controller.speakerphone
+                      ? FilledButton.styleFrom(
+                          backgroundColor: theme.colorScheme.primary,
+                          foregroundColor: theme.colorScheme.onPrimary,
+                        )
+                      : null,
+                  onPressed: controller.toggleSpeakerphone,
+                  icon: Icon(
+                    controller.speakerphone
+                        ? Icons.volume_up
+                        : Icons.volume_down_outlined,
+                  ),
+                  label: Text(
+                    controller.speakerphone ? 'Speaker On' : 'Speaker',
+                  ),
+                ),
+              ],
               if (controller.lastRecordingPath != null) ...[
                 const SizedBox(height: 12),
                 Text(
@@ -342,20 +366,62 @@ class _DialerViewState extends State<DialerView> {
                 const SizedBox(height: 16),
                 Container(
                   width: double.infinity,
-                  height: 140,
-                  padding: const EdgeInsets.all(10),
+                  height: 160,
+                  padding: const EdgeInsets.fromLTRB(10, 6, 6, 10),
                   decoration: BoxDecoration(
                     color: theme.colorScheme.surfaceContainerHighest,
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  child: ListView.builder(
-                    itemCount: sipLogs.length,
-                    itemBuilder: (context, i) => Text(
-                      sipLogs[i],
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        fontFamily: 'monospace',
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Text(
+                            'SIP Log',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const Spacer(),
+                          IconButton(
+                            tooltip: 'Copy log',
+                            visualDensity: VisualDensity.compact,
+                            iconSize: 16,
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(
+                              minWidth: 28,
+                              minHeight: 28,
+                            ),
+                            onPressed: () async {
+                              await Clipboard.setData(
+                                ClipboardData(text: sipLogs.join('\n')),
+                              );
+                              if (!context.mounted) return;
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text('SIP log copied'),
+                                  duration: Duration(seconds: 2),
+                                ),
+                              );
+                            },
+                            icon: const Icon(Icons.copy_outlined),
+                          ),
+                        ],
                       ),
-                    ),
+                      Expanded(
+                        child: ListView.builder(
+                          itemCount: sipLogs.length,
+                          itemBuilder: (context, i) => SelectableText(
+                            sipLogs[i],
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              fontFamily: 'monospace',
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],

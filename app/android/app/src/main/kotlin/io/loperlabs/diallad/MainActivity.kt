@@ -2,11 +2,16 @@ package io.loperlabs.diallad
 
 import android.Manifest
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
 import android.media.AudioFormat
+import android.media.AudioManager
+import android.media.AudioRecord
 import android.media.AudioTrack
+import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
@@ -37,20 +42,28 @@ class MainActivity : FlutterActivity() {
         private const val REQ_NOTIF_PERM = 9102
         private const val REQ_RUNTIME_PERMS = 9103
         private const val SAMPLE_RATE = 8000
+        private const val FRAME_BYTES = 320 // 20 ms at 8 kHz mono 16-bit PCM
     }
 
     private var audioTrack: AudioTrack? = null
+    private var audioRecord: AudioRecord? = null
+    private var audioChannel: MethodChannel? = null
+    @Volatile private var recordingActive = false
+    private var recordThread: Thread? = null
+    private var savedAudioMode: Int? = null
     private var pendingFolderResult: MethodChannel.Result? = null
     private var pendingPermResult: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
 
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, AUDIO_CHANNEL)
-            .setMethodCallHandler { call, result ->
+        val ch = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, AUDIO_CHANNEL)
+        audioChannel = ch
+        ch.setMethodCallHandler { call, result ->
                 when (call.method) {
                     "start" -> {
-                        startAudioTrack()
+                        val captureMic = call.argument<Boolean>("captureMic") ?: true
+                        startAudio(captureMic)
                         result.success(null)
                     }
                     "play" -> {
@@ -58,13 +71,18 @@ class MainActivity : FlutterActivity() {
                         if (bytes != null) {
                             val track = audioTrack
                             if (track != null && track.playState == AudioTrack.PLAYSTATE_PLAYING) {
-                                track.write(bytes, 0, bytes.size)
+                                track.write(bytes, 0, bytes.size, AudioTrack.WRITE_NON_BLOCKING)
                             }
                         }
                         result.success(null)
                     }
                     "stop" -> {
-                        stopAudioTrack()
+                        stopAudio()
+                        result.success(null)
+                    }
+                    "setSpeakerphone" -> {
+                        val enabled = call.argument<Boolean>("enabled") ?: false
+                        setSpeakerphone(enabled)
                         result.success(null)
                     }
                     else -> result.notImplemented()
@@ -204,19 +222,39 @@ class MainActivity : FlutterActivity() {
             }
     }
 
-    private fun startAudioTrack() {
-        stopAudioTrack()
+    private fun startAudio(captureMic: Boolean) {
+        stopAudio()
+
+        val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        if (captureMic) {
+            if (savedAudioMode == null) {
+                savedAudioMode = am.mode
+            }
+            am.mode = AudioManager.MODE_IN_COMMUNICATION
+        }
+
         val minBuf = AudioTrack.getMinBufferSize(
             SAMPLE_RATE,
             AudioFormat.CHANNEL_OUT_MONO,
             AudioFormat.ENCODING_PCM_16BIT
         ).coerceAtLeast(1600)
 
+        val usage = if (captureMic) {
+            AudioAttributes.USAGE_VOICE_COMMUNICATION
+        } else {
+            AudioAttributes.USAGE_MEDIA
+        }
+        val contentType = if (captureMic) {
+            AudioAttributes.CONTENT_TYPE_SPEECH
+        } else {
+            AudioAttributes.CONTENT_TYPE_SONIFICATION
+        }
+
         val track = AudioTrack.Builder()
             .setAudioAttributes(
                 AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .setUsage(usage)
+                    .setContentType(contentType)
                     .build()
             )
             .setAudioFormat(
@@ -232,9 +270,83 @@ class MainActivity : FlutterActivity() {
 
         track.play()
         audioTrack = track
+
+        if (captureMic &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            startAudioRecord()
+        }
     }
 
-    private fun stopAudioTrack() {
+    private fun startAudioRecord() {
+        val minRecBuf = AudioRecord.getMinBufferSize(
+            SAMPLE_RATE,
+            AudioFormat.CHANNEL_IN_MONO,
+            AudioFormat.ENCODING_PCM_16BIT
+        ).coerceAtLeast(FRAME_BYTES * 4)
+
+        val rec = try {
+            AudioRecord(
+                MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+                SAMPLE_RATE,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT,
+                minRecBuf
+            )
+        } catch (_: SecurityException) {
+            null
+        } ?: return
+
+        if (rec.state != AudioRecord.STATE_INITIALIZED) {
+            rec.release()
+            return
+        }
+
+        audioRecord = rec
+        recordingActive = true
+        rec.startRecording()
+        recordThread = Thread {
+            val buf = ByteArray(FRAME_BYTES)
+            while (recordingActive) {
+                val read = try {
+                    rec.read(buf, 0, buf.size)
+                } catch (_: Exception) {
+                    break
+                }
+                if (read > 0 && recordingActive) {
+                    val frame = if (read == buf.size) buf.copyOf() else buf.copyOf(read)
+                    runOnUiThread {
+                        if (recordingActive) {
+                            audioChannel?.invokeMethod("mic", frame)
+                        }
+                    }
+                }
+            }
+        }.apply {
+            isDaemon = true
+            start()
+        }
+    }
+
+    private fun stopAudio() {
+        recordingActive = false
+        recordThread?.let {
+            try {
+                it.join(250)
+            } catch (_: InterruptedException) {
+            }
+        }
+        recordThread = null
+        audioRecord?.let {
+            try {
+                it.stop()
+            } catch (_: IllegalStateException) {
+            }
+            it.release()
+        }
+        audioRecord = null
+
         audioTrack?.let {
             try {
                 it.pause()
@@ -245,6 +357,39 @@ class MainActivity : FlutterActivity() {
             it.release()
         }
         audioTrack = null
+
+        savedAudioMode?.let { prev ->
+            try {
+                val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    am.clearCommunicationDevice()
+                } else {
+                    @Suppress("DEPRECATION")
+                    am.isSpeakerphoneOn = false
+                }
+                am.mode = prev
+            } catch (_: Exception) {
+            }
+            savedAudioMode = null
+        }
+    }
+
+    private fun setSpeakerphone(enabled: Boolean) {
+        val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (enabled) {
+                val speaker = am.availableCommunicationDevices
+                    .firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+                if (speaker != null) {
+                    am.setCommunicationDevice(speaker)
+                }
+            } else {
+                am.clearCommunicationDevice()
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            am.isSpeakerphoneOn = enabled
+        }
     }
 
     private fun permissionStatusMap(): Map<String, Boolean> {
@@ -346,7 +491,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
-        stopAudioTrack()
+        stopAudio()
         super.onDestroy()
     }
 }

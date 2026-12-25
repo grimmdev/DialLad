@@ -9,6 +9,7 @@ import 'audio_io.dart';
 import 'call_engine.dart';
 import 'models/call_engine_config.dart';
 import 'rtp_session.dart';
+import 'srtp_session.dart';
 import 'windows_audio_io.dart';
 
 /// Pure-Dart RFC 3261 SIP signaling engine with UDP RTP (G.711 PCMU) media.
@@ -122,7 +123,12 @@ class SipCallEngine implements CallEngine {
 
   void _log(String line) {
     if (!_logController.isClosed) {
-      _logController.add(line);
+      final now = DateTime.now();
+      final ts = '${now.hour.toString().padLeft(2, '0')}:'
+          '${now.minute.toString().padLeft(2, '0')}:'
+          '${now.second.toString().padLeft(2, '0')}.'
+          '${now.millisecond.toString().padLeft(3, '0')}';
+      _logController.add('[$ts] $line');
     }
   }
 
@@ -312,6 +318,10 @@ class SipCallEngine implements CallEngine {
       if (reqMethod == 'INVITE') {
         _handleIncomingInvite(reqUri, headers, recordRoutes, viaHeaders, body);
       } else if (reqMethod == 'BYE' || reqMethod == 'CANCEL') {
+        final reason = headers['reason'];
+        if (reason != null && reason.isNotEmpty) {
+          _log('   Reason: $reason');
+        }
         _sendSimpleResponse(200, 'OK', headers, viaHeaders: viaHeaders);
         unawaited(_socket?.flush());
         unawaited(_rtp.close());
@@ -419,10 +429,37 @@ class SipCallEngine implements CallEngine {
     final nameMatch = RegExp(r'^"?([^"<]+?)"?\s*<sip:').firstMatch(fromHdr.trim());
     final displayName = nameMatch?.group(1)?.trim();
 
+    final incomingCallId = headers['call-id'];
+    // Ignore/acknowledge retransmitted INVITE for the same ringing call so we
+    // never regenerate the To-tag while ringing (RFC 3261 dialog identity).
+    if (_state == CallState.incomingRinging &&
+        incomingCallId != null &&
+        incomingCallId == _activeCallId &&
+        _incomingHeaders != null) {
+      _sendSimpleResponse(
+        180,
+        'Ringing',
+        _incomingHeaders!,
+        viaHeaders: viaHeaders,
+      );
+      unawaited(_socket?.flush());
+      return;
+    }
+
     _incomingHeaders = Map<String, String>.from(headers);
     _incomingVias = List<String>.from(viaHeaders);
     _incomingSdp = body;
-    _activeCallId = headers['call-id'];
+    for (final sdpLine in body.split(RegExp(r'\r?\n'))) {
+      final trimmed = sdpLine.trim();
+      if (trimmed.startsWith('m=audio ') ||
+          trimmed.startsWith('a=crypto') ||
+          trimmed.startsWith('a=send') ||
+          trimmed.startsWith('a=recv') ||
+          trimmed.startsWith('a=inactive')) {
+        _log('   SDP: $trimmed');
+      }
+    }
+    _activeCallId = incomingCallId;
     _activeNumber = caller;
     _activeCallerName = (displayName == null || displayName.isEmpty || displayName == caller)
         ? null
@@ -480,6 +517,7 @@ class SipCallEngine implements CallEngine {
     }
     msg
       ..write('Contact: <sip:$user@$localHost:$localPort;transport=$_transportParam>\r\n')
+      ..write('Allow: INVITE, ACK, BYE, CANCEL, OPTIONS, INFO\r\n')
       ..write('User-Agent: DialLad/0.1\r\n');
     if (bodyBytes > 0) {
       msg.write('Content-Type: application/sdp\r\n');
@@ -495,32 +533,55 @@ class SipCallEngine implements CallEngine {
   Future<void> answerCall() async {
     final headers = _incomingHeaders;
     final sock = _socket;
+    _log('answerCall() tapped (state=$_state, hasHeaders=${headers != null}, hasSock=${sock != null})');
     if (_state != CallState.incomingRinging || headers == null || sock == null) {
       return;
     }
-    final localHost = _advertisedHost;
-    final rtpPort = _rtp.localPort ?? await _rtp.bind();
-    final sdpAnswer = [
-      'v=0',
-      'o=- ${DateTime.now().millisecondsSinceEpoch} 1 IN IP4 $localHost',
-      's=DialLad',
-      'c=IN IP4 $localHost',
-      't=0 0',
-      'm=audio $rtpPort RTP/AVP 0 8 101',
-      'a=rtpmap:0 PCMU/8000',
-      'a=rtpmap:8 PCMA/8000',
-      'a=rtpmap:101 telephone-event/8000',
-      'a=ptime:20',
-      'a=sendrecv',
-      '',
-    ].join('\r\n');
+    try {
+      final localHost = _advertisedHost;
+      final rtpPort = _rtp.localPort ?? await _rtp.bind();
+      _log('answerCall() RTP port=$rtpPort host=$localHost');
+      final incomingSdp = _incomingSdp ?? '';
+      final isSavp = RegExp(r'^m=audio\s+\d+\s+RTP/SAVP', multiLine: true)
+          .hasMatch(incomingSdp);
+      final remoteCrypto = isSavp ? SdesCryptoOffer.parse(incomingSdp) : null;
+      final localCrypto =
+          remoteCrypto != null ? SdesCryptoOffer.generate(remoteCrypto.tag) : null;
+      if (remoteCrypto != null && localCrypto != null) {
+        _rtp.configureSrtp(
+          tx: SrtpContext.fromOffer(localCrypto),
+          rx: SrtpContext.fromOffer(remoteCrypto),
+        );
+        _log('SRTP enabled (tag=${remoteCrypto.tag}, ${remoteCrypto.suite})');
+      } else {
+        _rtp.configureSrtp();
+      }
 
-    _sendSimpleResponse(200, 'OK', headers, viaHeaders: _incomingVias, sdpBody: sdpAnswer);
-    await sock.flush();
-    if (_incomingSdp != null && _incomingSdp!.isNotEmpty) {
-      _startRtpFromSdp(_incomingSdp!);
+      final sdpAnswer = [
+        'v=0',
+        'o=- ${DateTime.now().millisecondsSinceEpoch} 1 IN IP4 $localHost',
+        's=DialLad',
+        'c=IN IP4 $localHost',
+        't=0 0',
+        'm=audio $rtpPort ${localCrypto != null ? 'RTP/SAVP' : 'RTP/AVP'} 0 101',
+        'a=rtpmap:0 PCMU/8000',
+        'a=rtpmap:101 telephone-event/8000',
+        if (localCrypto != null) localCrypto.toSdpLine(),
+        'a=ptime:20',
+        'a=sendrecv',
+        '',
+      ].join('\r\n');
+
+      _sendSimpleResponse(200, 'OK', headers, viaHeaders: _incomingVias, sdpBody: sdpAnswer);
+      await sock.flush().timeout(const Duration(seconds: 2));
+      _log('answerCall() 200 OK flushed');
+      if (_incomingSdp != null && _incomingSdp!.isNotEmpty) {
+        _startRtpFromSdp(_incomingSdp!);
+      }
+      _emit(CallState.active);
+    } catch (e) {
+      _log('answerCall() error: $e');
     }
-    _emit(CallState.active);
   }
 
   @override

@@ -3,17 +3,31 @@ import 'dart:typed_data';
 import 'package:flutter/services.dart';
 import 'package:ooma_client/ooma_client.dart';
 
-/// Android `AudioTrack` output bridge via `MethodChannel` (zero extra plugins).
+/// Android `AudioTrack` + `AudioRecord` two-way audio bridge via `MethodChannel`.
 class AndroidAudioIO implements AudioIO {
   static const _channel = MethodChannel('io.loperlabs.diallad/audio');
   bool _started = false;
+  bool _muted = false;
+  void Function(Int16List pcmSamples)? _onMic;
 
   @override
   Future<void> start(
     void Function(Int16List pcmSamples) onMicSamples, {
     bool captureMic = true,
   }) async {
-    await _channel.invokeMethod<void>('start');
+    _onMic = onMicSamples;
+    if (captureMic) {
+      _channel.setMethodCallHandler((call) async {
+        if (call.method == 'mic' && _started && !_muted) {
+          final bytes = call.arguments;
+          if (bytes is Uint8List && bytes.length >= 2) {
+            final aligned = Uint8List.fromList(bytes);
+            _onMic?.call(aligned.buffer.asInt16List());
+          }
+        }
+      });
+    }
+    await _channel.invokeMethod<void>('start', {'captureMic': captureMic});
     _started = true;
   }
 
@@ -30,11 +44,17 @@ class AndroidAudioIO implements AudioIO {
   }
 
   @override
-  void setMuted(bool muted) {}
+  void setMuted(bool muted) {
+    _muted = muted;
+  }
+
+  static Future<void> setSpeakerphone(bool enabled) =>
+      _channel.invokeMethod<void>('setSpeakerphone', {'enabled': enabled});
 
   @override
   Future<void> stop() async {
     _started = false;
+    _onMic = null;
     await _channel.invokeMethod<void>('stop');
   }
 }

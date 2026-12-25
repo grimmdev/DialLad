@@ -189,6 +189,12 @@ class AppController extends ChangeNotifier {
           next == CallState.idle) {
         _stopCallTimer();
         _recording = false;
+        if (_speakerphone) {
+          _speakerphone = false;
+          if (!kIsWeb && Platform.isAndroid) {
+            unawaited(AndroidAudioIO.setSpeakerphone(false));
+          }
+        }
       }
       _syncWindowsTrayTheme();
       notifyListeners();
@@ -223,6 +229,7 @@ class AppController extends ChangeNotifier {
   String? _error;
   String _dialBuffer = '';
   bool _muted = false;
+  bool _speakerphone = false;
   CallState _callState = CallState.idle;
   OomaTeloStatus? _teloStatus;
   List<OomaCallLog> _callLogs = const [];
@@ -308,6 +315,7 @@ class AppController extends ChangeNotifier {
   String? get error => _error;
   String get dialBuffer => _dialBuffer;
   bool get muted => _muted;
+  bool get speakerphone => _speakerphone;
   CallState get callState => _callState;
   Duration get callElapsed => _callElapsed;
   bool get isRecording => _recording;
@@ -677,6 +685,13 @@ class AppController extends ChangeNotifier {
   Future<void> toggleMute() async {
     _muted = !_muted;
     await _callEngine.setMuted(_muted);
+    notifyListeners();
+  }
+
+  Future<void> toggleSpeakerphone() async {
+    if (kIsWeb || !Platform.isAndroid) return;
+    _speakerphone = !_speakerphone;
+    await AndroidAudioIO.setSpeakerphone(_speakerphone);
     notifyListeners();
   }
 
