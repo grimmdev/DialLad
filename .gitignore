@@ -1,0 +1,70 @@
+# Operating System
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# IDE / Editors
+.vscode/
+.idea/
+*.iml
+
+# Security / Secrets / Local Reverse-Engineering Artifacts
+.env
+.env.*
+secrets/
+key.properties
+**/key.properties
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+BACKUP_KEY_INFO.txt
+session.json
+session.enc
+prefs.json
+prefs.enc
+*.apk
+*.xapk
+*.apks
+*.aab
+*.dex
+*.jadx
+*.har
+*.mitm
+*.pcap
+*.pcapng
+*.chls
+*.saz
+*.jsonl
+*.wav
+captures/
+decompiled/
+reference/
+tools/
+docs/API_SPEC.md
+
+# Dart / Flutter
+.dart_tool/
+.packages
+build/
+pubspec.lock
+*.g.dart
+*.freezed.dart
+coverage/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Android / iOS / Desktop generated build outputs
+**/android/local.properties
+**/android/.gradle/
+**/ios/Pods/
+**/ios/.symlinks/
+**/macos/Pods/
+**/macos/.symlinks/
+**/linux/flutter/ephemeral/
+**/windows/flutter/ephemeral/

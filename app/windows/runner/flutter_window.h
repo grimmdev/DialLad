@@ -1,0 +1,47 @@
+#ifndef RUNNER_FLUTTER_WINDOW_H_
+#define RUNNER_FLUTTER_WINDOW_H_
+
+#include <flutter/dart_project.h>
+#include <flutter/flutter_view_controller.h>
+
+#include <shellapi.h>
+
+#include <memory>
+
+#include "win32_window.h"
+
+// A window that does nothing but host a Flutter view.
+class FlutterWindow : public Win32Window {
+ public:
+  // Creates a new FlutterWindow hosting a Flutter view running |project|.
+  explicit FlutterWindow(const flutter::DartProject& project);
+  virtual ~FlutterWindow();
+
+ protected:
+  // Win32Window:
+  bool OnCreate() override;
+  void OnDestroy() override;
+  LRESULT MessageHandler(HWND window, UINT const message, WPARAM const wparam,
+                         LPARAM const lparam) noexcept override;
+
+ private:
+  void AddTrayIcon(HWND hwnd);
+  void RemoveTrayIcon();
+  void ShowWindowFromTray(HWND hwnd);
+  void ShowTrayMenu(HWND hwnd);
+
+  // The project to run.
+  flutter::DartProject project_;
+
+  // The Flutter instance hosted by this window.
+  std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
+
+  NOTIFYICONDATAW tray_icon_{};
+  bool tray_added_ = false;
+  bool allow_close_ = false;
+  bool tray_dark_ = true;
+  COLORREF tray_accent_ = RGB(0x0F, 0x76, 0x6E);
+  std::wstring tray_status_ = L"Ready for calls";
+};
+
+#endif  // RUNNER_FLUTTER_WINDOW_H_
