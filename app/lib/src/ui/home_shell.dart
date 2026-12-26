@@ -212,6 +212,83 @@ class _HomeShellState extends State<HomeShell> {
     );
   }
 
+  Widget _buildRailSipStatus(
+    BuildContext context, {
+    required bool extended,
+    required String label,
+    required String tooltip,
+    required Color color,
+    required IconData icon,
+    required bool connecting,
+  }) {
+    final theme = Theme.of(context);
+
+    if (!extended) {
+      return Tooltip(
+        message: tooltip,
+        child: Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: 0.14),
+            shape: BoxShape.circle,
+          ),
+          child: connecting
+              ? SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: color,
+                  ),
+                )
+              : Icon(icon, color: color, size: 18),
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: Tooltip(
+        message: tooltip,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: 0.12),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: color.withValues(alpha: 0.28)),
+          ),
+          child: Row(
+            children: [
+              if (connecting)
+                SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: color,
+                  ),
+                )
+              else
+                Icon(icon, color: color, size: 16),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  label,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: color,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -219,39 +296,146 @@ class _HomeShellState extends State<HomeShell> {
       builder: (context, _) {
         final selectedIndex =
             _destinations.indexWhere((d) => d.$1 == controller.tab);
-        final wide = MediaQuery.sizeOf(context).width >= 760;
+        final size = MediaQuery.sizeOf(context);
+        final isPhone = !kIsWeb &&
+            (Platform.isAndroid || Platform.isIOS) &&
+            size.shortestSide < 600;
+        final wide = !isPhone && size.width >= 760;
+        final extended = size.width >= 1080;
         final isIncoming = controller.callState == CallState.incomingRinging;
+        final connecting = controller.callState == CallState.registering;
+        final (sipLabel, sipTooltip, sipColor, sipIcon) =
+            switch (controller.callState) {
+          CallState.ready => (
+              'Ready',
+              'Connected and ready for calls',
+              Colors.green,
+              Icons.phone_enabled,
+            ),
+          CallState.registering => (
+              'Connecting…',
+              'Connecting to phone service…',
+              Colors.amber,
+              Icons.sync,
+            ),
+          CallState.idle => (
+              'Reconnecting…',
+              'Offline — reconnecting automatically',
+              Theme.of(context).colorScheme.error,
+              Icons.phone_disabled,
+            ),
+          CallState.dialing => (
+              'Dialing…',
+              'Dialing…',
+              Theme.of(context).colorScheme.primary,
+              Icons.phone_in_talk,
+            ),
+          CallState.ringing => (
+              'Ringing…',
+              'Ringing…',
+              Theme.of(context).colorScheme.primary,
+              Icons.ring_volume,
+            ),
+          CallState.incomingRinging => (
+              'Incoming',
+              'Incoming call',
+              Colors.green,
+              Icons.ring_volume,
+            ),
+          CallState.active => (
+              'In call',
+              'In call',
+              Colors.green,
+              Icons.phone_in_talk,
+            ),
+          CallState.ended => (
+              'Call ended',
+              'Call ended',
+              Theme.of(context).colorScheme.outline,
+              Icons.phone_enabled,
+            ),
+        };
 
         if (wide) {
           return Scaffold(
             body: Row(
               children: [
-                NavigationRail(
-                  selectedIndex: selectedIndex,
-                  extended: MediaQuery.sizeOf(context).width >= 1080,
-                  onDestinationSelected: (i) =>
-                      controller.selectTab(_destinations[i].$1),
-                  leading: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                    child: Icon(
-                      Icons.phone_in_talk_rounded,
-                      color: Theme.of(context).colorScheme.primary,
-                      size: 28,
+                SizedBox(
+                  width: extended ? 210 : 80,
+                  child: Material(
+                    color: Theme.of(context).colorScheme.surface,
+                    child: Column(
+                      children: [
+                        Expanded(
+                          child: NavigationRail(
+                            selectedIndex: selectedIndex,
+                            extended: extended,
+                            minExtendedWidth: 210,
+                            onDestinationSelected: (i) =>
+                                controller.selectTab(_destinations[i].$1),
+                            leading: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 16),
+                              child: extended
+                                  ? Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          Icons.phone_in_talk_rounded,
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .primary,
+                                          size: 24,
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Text(
+                                          'DialLad',
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .titleMedium
+                                              ?.copyWith(
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                        ),
+                                      ],
+                                    )
+                                  : Icon(
+                                      Icons.phone_in_talk_rounded,
+                                      color:
+                                          Theme.of(context).colorScheme.primary,
+                                      size: 28,
+                                    ),
+                            ),
+                            destinations: [
+                              for (final d in _destinations)
+                                NavigationRailDestination(
+                                  icon: Icon(d.$3),
+                                  label: Text(d.$2),
+                                ),
+                            ],
+                          ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8, bottom: 16),
+                          child: _buildRailSipStatus(
+                            context,
+                            extended: extended,
+                            label: sipLabel,
+                            tooltip: sipTooltip,
+                            color: sipColor,
+                            icon: sipIcon,
+                            connecting: connecting,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  destinations: [
-                    for (final d in _destinations)
-                      NavigationRailDestination(
-                        icon: Icon(d.$3),
-                        label: Text(d.$2),
-                      ),
-                  ],
                 ),
                 const VerticalDivider(width: 1),
                 Expanded(
                   child: Column(
                     children: [
-                      if (isIncoming) _buildIncomingBanner(context, compact: false),
+                      if (isIncoming)
+                        _buildIncomingBanner(context, compact: false),
                       Expanded(child: _buildBody(controller.tab)),
                     ],
                   ),
@@ -265,16 +449,6 @@ class _HomeShellState extends State<HomeShell> {
         final mobileItems = _destinations.take(5).toList();
         final mobileIdx =
             mobileItems.indexWhere((d) => d.$1 == controller.tab);
-        final (sipTooltip, sipColor, sipIcon) = switch (controller.callState) {
-          CallState.ready => ('Ready to call', Colors.green, Icons.phone_enabled),
-          CallState.registering => ('Connecting…', Colors.amber, Icons.sync),
-          CallState.idle => ('Offline — tap to reconnect', Theme.of(context).colorScheme.error, Icons.phone_disabled),
-          CallState.dialing => ('Dialing…', Theme.of(context).colorScheme.primary, Icons.phone_in_talk),
-          CallState.ringing => ('Ringing…', Theme.of(context).colorScheme.primary, Icons.ring_volume),
-          CallState.incomingRinging => ('Incoming call', Colors.green, Icons.ring_volume),
-          CallState.active => ('In call', Colors.green, Icons.phone_in_talk),
-          CallState.ended => ('Call ended', Theme.of(context).colorScheme.outline, Icons.phone_enabled),
-        };
         return Scaffold(
           appBar: AppBar(
             title: Text(_destinations[selectedIndex].$2),
@@ -292,23 +466,21 @@ class _HomeShellState extends State<HomeShell> {
                     }
                   },
                 ),
-              IconButton(
-                tooltip: sipTooltip,
-                onPressed: (controller.callState == CallState.idle ||
-                        controller.callState == CallState.ended ||
-                        controller.callState == CallState.ready)
-                    ? controller.connectSip
-                    : null,
-                icon: controller.callState == CallState.registering
-                    ? SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: sipColor,
-                        ),
-                      )
-                    : Icon(sipIcon, color: sipColor),
+              Tooltip(
+                message: sipTooltip,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  child: connecting
+                      ? SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: sipColor,
+                          ),
+                        )
+                      : Icon(sipIcon, color: sipColor, size: 22),
+                ),
               ),
               IconButton(
                 tooltip: 'Settings',

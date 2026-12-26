@@ -154,6 +154,10 @@ class AppController extends ChangeNotifier {
   StreamSubscription<CallState>? _callSub;
   StreamSubscription<String>? _sipLogSub;
   Timer? _callTimer;
+  Timer? _sipReconnectTimer;
+  int _sipReconnectAttempts = 0;
+  bool _sipConnecting = false;
+  bool _disposed = false;
   Duration _callElapsed = Duration.zero;
   bool _recording = false;
   String? _lastRecordingPath;
@@ -182,6 +186,12 @@ class AppController extends ChangeNotifier {
           unawaited(AndroidBackgroundService.notifyIncomingCall(caller));
         }
       }
+      if (next == CallState.ready) {
+        _sipReconnectAttempts = 0;
+        _cancelSipReconnect();
+      } else if (next == CallState.registering) {
+        _cancelSipReconnect();
+      }
       if (next == CallState.active) {
         _startCallTimer();
       } else if (next == CallState.ended ||
@@ -189,11 +199,17 @@ class AppController extends ChangeNotifier {
           next == CallState.idle) {
         _stopCallTimer();
         _recording = false;
+        if (next == CallState.ended) {
+          _dialBuffer = '';
+        }
         if (_speakerphone) {
           _speakerphone = false;
           if (!kIsWeb && Platform.isAndroid) {
             unawaited(AndroidAudioIO.setSpeakerphone(false));
           }
+        }
+        if (next == CallState.idle && session != null && !_disposed) {
+          _scheduleSipReconnect();
         }
       }
       _syncWindowsTrayTheme();
@@ -489,6 +505,8 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> logout() async {
+    _cancelSipReconnect();
+    _sipReconnectAttempts = 0;
     await _callEngine.hangUp();
     await _client.logout();
     await _sessionStore.clear();
@@ -503,8 +521,29 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  void _cancelSipReconnect() {
+    _sipReconnectTimer?.cancel();
+    _sipReconnectTimer = null;
+  }
+
+  void _scheduleSipReconnect() {
+    if (_disposed || session == null || _sipConnecting) return;
+    if (_sipReconnectTimer != null) return;
+    const delays = [3, 6, 12, 20, 30];
+    final secs = delays[_sipReconnectAttempts.clamp(0, delays.length - 1)];
+    _sipReconnectAttempts++;
+    _sipReconnectTimer = Timer(Duration(seconds: secs), () {
+      _sipReconnectTimer = null;
+      if (!_disposed && session != null && _callState == CallState.idle) {
+        unawaited(connectSip());
+      }
+    });
+  }
+
   Future<void> connectSip() async {
-    if (session == null) return;
+    if (_disposed || session == null || _sipConnecting) return;
+    _cancelSipReconnect();
+    _sipConnecting = true;
     try {
       final baseCfg = await _client.getCallEngineConfig();
       final rawPhone =
@@ -541,6 +580,9 @@ class AppController extends ChangeNotifier {
     } catch (e) {
       _sipLogs.add('SIP connect failed: $e');
       notifyListeners();
+      _scheduleSipReconnect();
+    } finally {
+      _sipConnecting = false;
     }
   }
 
@@ -678,6 +720,7 @@ class AppController extends ChangeNotifier {
 
   Future<void> hangUp() async {
     _muted = false;
+    _dialBuffer = '';
     await _callEngine.hangUp();
     notifyListeners();
   }
@@ -728,6 +771,8 @@ class AppController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
+    _cancelSipReconnect();
     _callTimer?.cancel();
     _callSub?.cancel();
     _sipLogSub?.cancel();

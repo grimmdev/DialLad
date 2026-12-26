@@ -44,69 +44,6 @@ class _DialerViewState extends State<DialerView> {
     return raw;
   }
 
-  Widget _buildStatusPill(BuildContext context, AppController controller) {
-    final theme = Theme.of(context);
-    final (label, color, canReconnect) = switch (controller.callState) {
-      CallState.ready => ('Ready to call', Colors.green, true),
-      CallState.registering => ('Connecting…', Colors.amber, false),
-      CallState.idle => ('Offline', theme.colorScheme.error, true),
-      CallState.dialing => ('Dialing…', theme.colorScheme.primary, false),
-      CallState.ringing => ('Ringing…', theme.colorScheme.primary, false),
-      CallState.incomingRinging => ('Incoming call', Colors.green, false),
-      CallState.active => ('In call', Colors.green, false),
-      CallState.ended => ('Call ended', theme.colorScheme.outline, true),
-    };
-
-    return Container(
-      padding: EdgeInsets.fromLTRB(14, 5, canReconnect ? 4 : 14, 5),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        border: Border.all(color: color.withValues(alpha: 0.30)),
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (controller.callState == CallState.registering)
-            SizedBox(
-              width: 11,
-              height: 11,
-              child: CircularProgressIndicator(strokeWidth: 2, color: color),
-            )
-          else
-            Container(
-              width: 8,
-              height: 8,
-              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-            ),
-          const SizedBox(width: 8),
-          Text(
-            label,
-            style: theme.textTheme.labelMedium?.copyWith(
-              color: color,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          if (canReconnect) ...[
-            const SizedBox(width: 2),
-            IconButton(
-              tooltip: controller.callState == CallState.idle
-                  ? 'Reconnect phone service'
-                  : 'Refresh connection',
-              visualDensity: VisualDensity.compact,
-              iconSize: 16,
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-              color: color,
-              onPressed: controller.connectSip,
-              icon: const Icon(Icons.refresh),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final controller = widget.controller;
@@ -123,8 +60,6 @@ class _DialerViewState extends State<DialerView> {
             ? ''
             : _formatPhone(controller.dialBuffer));
 
-    final isMobile = MediaQuery.sizeOf(context).width < 760;
-
     return Center(
       child: SingleChildScrollView(
         padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
@@ -133,10 +68,6 @@ class _DialerViewState extends State<DialerView> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              if (!isMobile) ...[
-                _buildStatusPill(context, controller),
-                const SizedBox(height: 18),
-              ],
               // Modern borderless number & Caller ID display.
               SizedBox(
                 height: 82,
