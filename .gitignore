@@ -11,6 +11,7 @@ desktop.ini
 # Security / Secrets / Local Reverse-Engineering Artifacts
 .env
 .env.*
+!.env.example
 secrets/
 key.properties
 **/key.properties
@@ -25,6 +26,8 @@ session.json
 session.enc
 prefs.json
 prefs.enc
+state.enc
+packages/diallad_server/data/
 *.apk
 *.xapk
 *.apks

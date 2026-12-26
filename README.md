@@ -11,7 +11,7 @@
   <a href="https://github.com/grimmdev/DialLad/releases">
     <img src="https://img.shields.io/github/v/release/grimmdev/DialLad?include_prereleases" alt="Latest Release" />
   </a>
-  <img src="https://img.shields.io/badge/platforms-Windows%20%7C%20Android%20%7C%20Linux%20%7C%20Web-0F766E" alt="Platforms" />
+  <img src="https://img.shields.io/badge/platforms-Windows%20%7C%20Android%20%7C%20Linux%20%7C%20Docker-0F766E" alt="Platforms" />
   <img src="https://img.shields.io/badge/Flutter-3.41%2B-02569B?logo=flutter&logoColor=white" alt="Flutter" />
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT License" />
@@ -25,7 +25,8 @@ An open-source cross-platform client for Ooma Telo / Home (residential) built wi
 - Sign in with your Ooma phone number and password (no API keys or extra config needed).
 - Encrypted local session and app preference storage (Android Keystore AES-256-GCM on Android, DPAPI on Windows).
 - Outbound and inbound SIP calling with live call timer, mute, and local `.wav` call recording.
-- Two-way G.711 PCMU audio on Windows (built-in `winmm.dll`), plus Android `AudioTrack` playback, foreground service, and incoming call notifications.
+- Two-way G.711 PCMU audio on Windows (built-in `winmm.dll`) and Android (`AudioRecord` + `AudioTrack` with speakerphone toggle), plus SRTP (`AES_CM_128_HMAC_SHA1_80`) for incoming calls.
+- Automatic SIP reconnect in the background, Windows system tray support, and Android foreground service notifications.
 - Merged mobile and home call logs sorted newest-first with filter chips and one-tap call back.
 - Voicemail inbox with read/unread state and folder support.
 - Contacts list with search and adding new contacts.
@@ -36,13 +37,14 @@ An open-source cross-platform client for Ooma Telo / Home (residential) built wi
 
 ```text
 DialLad/
-├── app/                     # Flutter app (Windows, Android, Linux, Web)
+├── app/                     # Flutter app (Windows, Android, Linux)
 ├── packages/
-│   └── ooma_client/         # Pure Dart SDK (REST client, SIP engine, RTP, WAV recorder)
-└── .github/workflows/       # CI tests and multi-platform release builds
+│   ├── ooma_client/         # Pure Dart SDK (REST client, SIP engine, SRTP/RTP, WAV recorder)
+│   └── diallad_server/      # Headless server gateway (REST, WebSocket, signed webhooks, Docker)
+└── .github/workflows/       # CI tests, desktop/mobile releases, and GHCR Docker builds
 ```
 
-`packages/ooma_client` has no Flutter dependency, so it can be reused separately in CLI tools or other Dart projects.
+`packages/ooma_client` has no Flutter dependency, so it can be reused separately in CLI tools, servers, or other Dart projects.
 
 ## Getting Started
 
@@ -55,6 +57,10 @@ DialLad/
 
 ```bash
 cd packages/ooma_client
+dart pub get
+dart test
+
+cd ../diallad_server
 dart pub get
 dart test
 
@@ -86,16 +92,27 @@ cd app
 flutter build linux --release
 ```
 
-Web release build:
+## Server (Docker)
+
+`packages/diallad_server` runs headless as a secure REST, WebSocket, and webhook gateway. It uses separate admin credentials (`DIALLAD_ADMIN_USER` and `DIALLAD_ADMIN_PASSWORD` or `DIALLAD_ADMIN_PASSWORD_HASH`) and optional `DIALLAD_API_KEYS` to gate access, while storing the Ooma login encrypted on disk in `/data/state.enc` using `DIALLAD_ENCRYPTION_KEY`.
+
+If no credentials are set, the server defaults to `admin` / `diallad` and prints a warning at startup. Always change the default credentials and set `DIALLAD_JWT_SECRET` (32+ characters) and `DIALLAD_ENCRYPTION_KEY` before exposing it behind a TLS reverse proxy.
 
 ```bash
-cd app
-flutter build web --release
+docker run -d --name diallad-server -p 127.0.0.1:8080:8080 \
+  -v diallad-data:/data \
+  -e DIALLAD_ADMIN_USER=admin \
+  -e DIALLAD_ADMIN_PASSWORD="change-me" \
+  -e DIALLAD_JWT_SECRET="replace-with-32-plus-char-random-secret" \
+  -e DIALLAD_ENCRYPTION_KEY="replace-with-your-encryption-key" \
+  ghcr.io/grimmdev/diallad-server:latest
 ```
+
+See `packages/diallad_server/.env.example` for all supported options, including CORS allowlists, signed outbound webhooks (`X-DialLad-Signature`), and optional direct TLS.
 
 ## Releases and Signing
 
-Pushing a tag starting with `v` (for example `v0.1.0`) triggers the GitHub Actions workflow in `.github/workflows/build.yml`. It runs analysis and tests, builds Windows (x64), Linux (x64), Android (APK), and Web artifacts, and publishes a GitHub Release. macOS and iOS are excluded from the workflow.
+Pushing a tag starting with `v` (for example `v0.1.0`) triggers the GitHub Actions workflow in `.github/workflows/build.yml`. It runs analysis and tests, builds Windows (x64), Linux (x64), and Android (APK) artifacts, pushes the `diallad-server` Docker image to GitHub Container Registry, and publishes a GitHub Release. macOS, iOS, and Web builds are excluded from the workflow.
 
 To sign Android release APKs in CI, add these repository secrets:
 
@@ -109,7 +126,8 @@ If those secrets are not configured, CI falls back to debug signing so forks and
 ## Notes and Limitations
 
 - Ooma Telo / Home (residential) does not support SMS texting at the carrier level, so there is no messaging feature.
-- Android two-way microphone capture (`AudioRecord`) is not yet wired into the native bridge; Android currently supports speaker playback, ringtone previews, background notifications, and all REST features.
+- Linux currently has no native audio backend (`AudioIO`), so calls on Linux signal without two-way audio until a PulseAudio/ALSA backend is added.
+- Voicemail playback, mark-read, and delete are waiting to be verified against a live non-empty voicemail inbox.
 - On Android, keeping the app alive in the background uses a foreground service and wake lock. Swiping the app closed from Recents will stop the SIP connection until you reopen it.
 
 ## Contributing

@@ -1,0 +1,21 @@
+name: diallad_server
+description: Secure headless REST, WebSocket, and webhook gateway for DialLad (Ooma Telo / Home).
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.11.0
+
+dependencies:
+  crypto: ^3.0.6
+  ooma_client:
+    path: ../ooma_client
+  shelf: ^1.4.2
+  shelf_router: ^1.1.4
+  shelf_web_socket: ^3.0.0
+  web_socket_channel: ^3.0.2
+
+dev_dependencies:
+  http: ^1.2.2
+  lints: ^5.1.1
+  test: ^1.25.0
