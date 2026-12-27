@@ -31,7 +31,9 @@ An open-source cross-platform client for Ooma Telo / Home (residential) built wi
 - Voicemail inbox with read/unread state and folder support.
 - Contacts list with search and adding new contacts.
 - Live Ooma settings: call forwarding, mobile calling toggles, privacy, call blocking, voicemail settings, quiet hours, and account phone numbers.
-- Appearance customization with Auto, Light, and Dark modes, accent color swatches, and synthesized ringtone previews.
+- Appearance customization with Auto, Light, and Dark modes, accent color swatches, synthesized ringtone previews, and smooth UI animations.
+- Built-in update checker dialog for Windows, Linux, and Android that links directly to the latest GitHub release asset.
+- Optional Model Context Protocol (MCP) support on desktop (localhost only with API key in Settings) and server/Docker (`POST /mcp`), with separate opt-in toggles for call control and preference changes.
 
 ## Project Layout
 
@@ -108,7 +110,15 @@ docker run -d --name diallad-server -p 127.0.0.1:8080:8080 \
   ghcr.io/grimmdev/diallad-server:latest
 ```
 
-See `packages/diallad_server/.env.example` for all supported options, including CORS allowlists, signed outbound webhooks (`X-DialLad-Signature`), and optional direct TLS.
+See `packages/diallad_server/.env.example` for all supported options, including CORS allowlists, signed outbound webhooks (`X-DialLad-Signature`), optional direct TLS, and MCP permissions (`DIALLAD_MCP_ALLOW_CALLS` and `DIALLAD_MCP_ALLOW_PREFS`, both `false` by default).
+
+## MCP (AI Tools)
+
+Both the desktop app (Windows and Linux) and the Docker server expose an MCP JSON-RPC 2.0 endpoint (`POST /mcp`) with built-in `initialize` and `tools/list` discovery:
+
+- Desktop: enable **Local MCP Server (AI Tools)** in Settings. It binds strictly to `127.0.0.1:<port>/mcp` (default `8765`) and requires the generated API key via `X-API-Key` or `Authorization: Bearer`.
+- Server/Docker: `POST /mcp` uses the same Bearer JWT or `X-API-Key` authentication as the REST API.
+- Read tools (`get_status`, `list_calls`, `list_voicemails`, `list_contacts`, `add_contact`, `get_preferences`) are available when enabled. Call tools (`place_call`, `answer_call`, `decline_call`, `hang_up`, `send_dtmf`) and preference writes (`update_preferences`) stay disabled until you opt in.
 
 ## Releases and Signing
 
