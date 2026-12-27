@@ -11,6 +11,7 @@ import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.AudioTrack
+import android.media.MediaPlayer
 import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Build
@@ -47,6 +48,7 @@ class MainActivity : FlutterActivity() {
     }
 
     private var audioTrack: AudioTrack? = null
+    private var mediaPlayer: MediaPlayer? = null
     private var audioRecord: AudioRecord? = null
     private var audioChannel: MethodChannel? = null
     @Volatile private var recordingActive = false
@@ -85,6 +87,31 @@ class MainActivity : FlutterActivity() {
                         val enabled = call.argument<Boolean>("enabled") ?: false
                         setSpeakerphone(enabled)
                         result.success(null)
+                    }
+                    "playFile" -> {
+                        val path = call.argument<String>("path") ?: ""
+                        playMediaFile(path)
+                        result.success(null)
+                    }
+                    "stopFile" -> {
+                        stopMediaFile()
+                        result.success(null)
+                    }
+                    "seekFile" -> {
+                        val ms = call.argument<Int>("ms") ?: 0
+                        mediaPlayer?.let {
+                            try {
+                                it.seekTo(ms.coerceAtLeast(0))
+                            } catch (_: IllegalStateException) {
+                            }
+                        }
+                        result.success(null)
+                    }
+                    "getFilePosition" -> {
+                        val mp = mediaPlayer
+                        val pos = try { mp?.currentPosition ?: 0 } catch (_: IllegalStateException) { 0 }
+                        val dur = try { mp?.duration ?: 0 } catch (_: IllegalStateException) { 0 }
+                        result.success(mapOf("positionMs" to pos, "durationMs" to dur))
                     }
                     else -> result.notImplemented()
                 }
@@ -347,7 +374,31 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private fun playMediaFile(path: String) {
+        stopMediaFile()
+        if (path.isEmpty()) return
+        val mp = MediaPlayer().apply {
+            setDataSource(path)
+            setOnCompletionListener { stopMediaFile() }
+            prepare()
+            start()
+        }
+        mediaPlayer = mp
+    }
+
+    private fun stopMediaFile() {
+        mediaPlayer?.let {
+            try {
+                if (it.isPlaying) it.stop()
+            } catch (_: IllegalStateException) {
+            }
+            it.release()
+        }
+        mediaPlayer = null
+    }
+
     private fun stopAudio() {
+        stopMediaFile()
         recordingActive = false
         recordThread?.let {
             try {

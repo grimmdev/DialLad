@@ -79,6 +79,7 @@ class SipCallEngine implements CallEngine {
   String? _dialogRemoteParty;
   String? _lastInviteBranch;
   int _lastInviteSeq = 0;
+  Completer<void>? _incomingAckCompleter;
   CallState _state = CallState.idle;
   bool _muted = false;
 
@@ -332,6 +333,10 @@ class SipCallEngine implements CallEngine {
         _sendSimpleResponse(200, 'OK', headers, viaHeaders: viaHeaders);
         unawaited(_socket?.flush());
       } else if (reqMethod == 'ACK') {
+        final ackWaiter = _incomingAckCompleter;
+        if (ackWaiter != null && !ackWaiter.isCompleted) {
+          ackWaiter.complete();
+        }
         return;
       }
       return;
@@ -515,6 +520,9 @@ class SipCallEngine implements CallEngine {
         msg.write('Record-Route: $rr\r\n');
       }
     }
+    if (code == 603) {
+      msg.write('Reason: Q.850;cause=21;text="Call Rejected"\r\n');
+    }
     msg
       ..write('Contact: <sip:$user@$localHost:$localPort;transport=$_transportParam>\r\n')
       ..write('Allow: INVITE, ACK, BYE, CANCEL, OPTIONS, INFO\r\n')
@@ -588,9 +596,69 @@ class SipCallEngine implements CallEngine {
   Future<void> declineCall() async {
     final headers = _incomingHeaders;
     final sock = _socket;
-    if (headers != null && sock != null) {
-      _sendSimpleResponse(486, 'Busy Here', headers, viaHeaders: _incomingVias);
-      await sock.flush();
+    final cfg = _config;
+    final callId = _activeCallId;
+    if (headers != null && sock != null && cfg != null && callId != null) {
+      // Ooma's forking proxy ACKs 486/603 on this branch while keeping the
+      // caller ringing. To actually terminate the caller's call immediately,
+      // reply 200 OK (matching SRTP/SDP, without opening audio IO) and send BYE.
+      final localHost = _advertisedHost;
+      final rtpPort = _rtp.localPort ?? await _rtp.bind();
+      final incomingSdp = _incomingSdp ?? '';
+      final isSavp = RegExp(r'^m=audio\s+\d+\s+RTP/SAVP', multiLine: true)
+          .hasMatch(incomingSdp);
+      final remoteCrypto = isSavp ? SdesCryptoOffer.parse(incomingSdp) : null;
+      final localCrypto =
+          remoteCrypto != null ? SdesCryptoOffer.generate(remoteCrypto.tag) : null;
+      final sdpAnswer = [
+        'v=0',
+        'o=- ${DateTime.now().millisecondsSinceEpoch} 1 IN IP4 $localHost',
+        's=DialLad',
+        'c=IN IP4 $localHost',
+        't=0 0',
+        'm=audio $rtpPort ${localCrypto != null ? 'RTP/SAVP' : 'RTP/AVP'} 0 101',
+        'a=rtpmap:0 PCMU/8000',
+        'a=rtpmap:101 telephone-event/8000',
+        if (localCrypto != null) localCrypto.toSdpLine(),
+        'a=ptime:20',
+        'a=sendrecv',
+        '',
+      ].join('\r\n');
+
+      _log('declineCall() force-rejecting (200 OK -> wait ACK -> BYE)');
+      final ackWaiter = Completer<void>();
+      _incomingAckCompleter = ackWaiter;
+      _sendSimpleResponse(200, 'OK', headers, viaHeaders: _incomingVias, sdpBody: sdpAnswer);
+      await sock.flush().timeout(const Duration(seconds: 2));
+      try {
+        await ackWaiter.future.timeout(const Duration(milliseconds: 800));
+      } catch (_) {}
+      _incomingAckCompleter = null;
+
+      final user = cfg.username ?? '';
+      final realm = cfg.realm ?? cfg.serverHost;
+      final targetUri = _dialogRemoteTarget ?? 'sip:${_activeNumber ?? ''}@$realm';
+      final fromHdr = _dialogLocalParty ?? '<sip:$user@$realm>;tag=$_toTag';
+      final toHdr = _dialogRemoteParty ?? headers['from'] ?? '';
+      final seq = _cseq++;
+      final bye = StringBuffer()
+        ..write('BYE $targetUri SIP/2.0\r\n')
+        ..write('Via: SIP/2.0/$_viaProto ${sock.address.address}:${sock.port};branch=${_localBranch()};rport\r\n')
+        ..write('Max-Forwards: 70\r\n');
+      for (final route in _dialogRoutes) {
+        bye.write('Route: $route\r\n');
+      }
+      bye
+        ..write('From: $fromHdr\r\n')
+        ..write('To: $toHdr\r\n')
+        ..write('Call-ID: $callId\r\n')
+        ..write('CSeq: $seq BYE\r\n')
+        ..write('Content-Length: 0\r\n\r\n');
+      _log('-> BYE $targetUri (CSeq $seq)');
+      sock.write(bye.toString());
+      await sock.flush().timeout(const Duration(seconds: 2));
+    } else {
+      _log('declineCall() ignored (hasHeaders=${headers != null}, hasSock=${sock != null})');
     }
     await _rtp.close();
     _clearCallState();

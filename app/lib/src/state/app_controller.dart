@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -11,6 +12,9 @@ import 'package:ooma_client/ooma_client.dart';
 import 'android_audio_io.dart';
 import 'local_mcp_server.dart';
 import 'session_store.dart';
+import 'whisper_model_manager.dart';
+import 'whisper_transcriber.dart';
+import 'windows_mp3_player.dart';
 
 enum AppTab { dashboard, dialer, calls, voicemail, contacts, settings }
 
@@ -74,6 +78,7 @@ class AppController extends ChangeNotifier {
     if (client == null) {
       unawaited(tryRestorePrefs());
       unawaited(tryRestoreSession());
+      unawaited(ensureWhisperModel());
     }
   }
 
@@ -186,6 +191,90 @@ class AppController extends ChangeNotifier {
       ),
     );
   }
+
+  final WhisperModelManager _whisper = WhisperModelManager();
+  final Map<String, String> _localTranscripts = {};
+  final Map<String, String> _transcriptErrors = {};
+  final Set<String> _transcribingIds = {};
+
+  bool get whisperSupported => WhisperModelManager.isSupported;
+  bool get whisperReady => _whisper.isReady;
+  bool get whisperDownloading => _whisper.isDownloading;
+  double get whisperProgress => _whisper.progress;
+  String? get whisperError => _whisper.error;
+  String? get whisperModelPath => _whisper.modelPath;
+
+  String? voicemailTranscript(OomaVoicemail vm) {
+    final server = vm.transcript?.trim();
+    if (server != null && server.isNotEmpty) return server;
+    return _localTranscripts[vm.id];
+  }
+
+  String? voicemailTranscriptError(String id) => _transcriptErrors[id];
+  bool isTranscribingVoicemail(String id) => _transcribingIds.contains(id);
+
+  Future<void> transcribeVoicemail(
+    OomaVoicemail vm, {
+    String? existingAudioPath,
+  }) async {
+    if (_transcribingIds.contains(vm.id)) return;
+    if (!_whisper.isReady || _whisper.modelPath == null) {
+      _transcriptErrors[vm.id] = _whisper.isDownloading
+          ? 'Whisper model is still downloading (${(_whisper.progress * 100).round()}%).'
+          : 'Whisper model is not ready yet.';
+      notifyListeners();
+      return;
+    }
+
+    _transcribingIds.add(vm.id);
+    _transcriptErrors.remove(vm.id);
+    notifyListeners();
+
+    String? ownedTempPath;
+    try {
+      final safeId = vm.id.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+      ownedTempPath =
+          '${Directory.systemTemp.path}${Platform.pathSeparator}diallad_vm_tx_$safeId.mp3';
+      if (existingAudioPath != null && await File(existingAudioPath).exists()) {
+        await File(existingAudioPath).copy(ownedTempPath);
+      } else {
+        final client = _client;
+        if (client is! OomaMobileClient) {
+          _transcriptErrors[vm.id] = 'Requires a live Ooma connection.';
+          return;
+        }
+        final audio = await client.downloadVoicemailAudio(
+          vm.id,
+          folder: vm.folder,
+        );
+        await File(ownedTempPath).writeAsBytes(audio.bytes, flush: true);
+      }
+
+      final res = await WhisperTranscriber.transcribeFile(
+        audioPath: ownedTempPath,
+        modelPath: _whisper.modelPath!,
+      );
+      if (res.text != null) {
+        _localTranscripts[vm.id] = res.text!;
+      } else if (res.error != null) {
+        _transcriptErrors[vm.id] = res.error!;
+      }
+    } catch (e) {
+      _transcriptErrors[vm.id] = 'Transcription failed: $e';
+    } finally {
+      _transcribingIds.remove(vm.id);
+      if (ownedTempPath != null) {
+        try {
+          final f = File(ownedTempPath);
+          if (await f.exists()) await f.delete();
+        } catch (_) {}
+      }
+      notifyListeners();
+    }
+  }
+
+  Future<void> ensureWhisperModel() =>
+      _whisper.ensureModel(onChanged: notifyListeners);
 
   final OomaClient _client;
   final CallEngine _callEngine;
@@ -887,15 +976,272 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> markVoicemailRead(String id, bool isRead) async {
-    await _client.markVoicemailRead(id, isRead: isRead);
+  AudioIO? _vmAudio;
+  Timer? _vmTimer;
+  WindowsMp3Player? _winMp3;
+  String? _playingVoicemailId;
+  String? _vmTempFilePath;
+  Duration _vmPosition = Duration.zero;
+  Duration _vmDuration = Duration.zero;
+  String? get playingVoicemailId => _playingVoicemailId;
+  Duration get voicemailPosition => _vmPosition;
+  Duration get voicemailDuration => _vmDuration;
+
+  Future<void> seekVoicemail(Duration position) async {
+    if (_playingVoicemailId == null) return;
+    final clampedMs = position.inMilliseconds.clamp(
+      0,
+      _vmDuration.inMilliseconds > 0 ? _vmDuration.inMilliseconds : 1 << 30,
+    );
+    _vmPosition = Duration(milliseconds: clampedMs);
+    if (!kIsWeb && Platform.isWindows) {
+      _winMp3?.seekToMs(clampedMs);
+    } else if (!kIsWeb && Platform.isAndroid) {
+      await AndroidAudioIO.seekFile(clampedMs);
+    }
+    notifyListeners();
+  }
+
+  /// Downloads and plays a voicemail (MP3 via native OS player, WAV via AudioIO).
+  /// Returns an error message string if playback could not start, or `null` on success.
+  Future<String?> togglePlayVoicemail(OomaVoicemail vm) async {
+    if (_playingVoicemailId == vm.id) {
+      await stopVoicemail();
+      return null;
+    }
+    await stopVoicemail();
+    final client = _client;
+    if (client is! OomaMobileClient) {
+      return 'Voicemail audio requires a live Ooma connection.';
+    }
+    try {
+      final audio = await client.downloadVoicemailAudio(
+        vm.id,
+        folder: vm.folder,
+      );
+      final isMp3 = audio.contentType.toLowerCase().contains('mpeg') ||
+          audio.contentType.toLowerCase().contains('mp3') ||
+          (audio.bytes.length >= 3 &&
+              ((audio.bytes[0] == 0x49 &&
+                      audio.bytes[1] == 0x44 &&
+                      audio.bytes[2] == 0x33) ||
+                  (audio.bytes[0] == 0xFF && (audio.bytes[1] & 0xE0) == 0xE0)));
+
+      if (isMp3) {
+        final safeId = vm.id.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+        final tempPath =
+            '${Directory.systemTemp.path}${Platform.pathSeparator}diallad_vm_$safeId.mp3';
+        final file = File(tempPath);
+        await file.writeAsBytes(audio.bytes, flush: true);
+        _vmTempFilePath = tempPath;
+        _playingVoicemailId = vm.id;
+        notifyListeners();
+
+        if (!kIsWeb && Platform.isWindows) {
+          _winMp3 ??= WindowsMp3Player();
+          final mciErr = _winMp3!.play(tempPath);
+          if (mciErr != null) {
+            await stopVoicemail();
+            return '$mciErr (${audio.bytes.length} bytes, ${audio.contentType})';
+          }
+          _vmPosition = Duration.zero;
+          final len = _winMp3!.lengthMs;
+          _vmDuration = len > 0 ? Duration(milliseconds: len) : vm.duration;
+          notifyListeners();
+          _vmTimer = Timer.periodic(const Duration(milliseconds: 200), (_) {
+            if (_playingVoicemailId != vm.id || !(_winMp3?.isPlaying ?? false)) {
+              unawaited(stopVoicemail());
+              return;
+            }
+            _vmPosition = Duration(milliseconds: _winMp3!.positionMs);
+            final liveLen = _winMp3!.lengthMs;
+            if (liveLen > 0) _vmDuration = Duration(milliseconds: liveLen);
+            notifyListeners();
+          });
+        } else if (!kIsWeb && Platform.isAndroid) {
+          await AndroidAudioIO.playFile(tempPath);
+          _vmPosition = Duration.zero;
+          _vmDuration = vm.duration;
+          notifyListeners();
+          _vmTimer = Timer.periodic(const Duration(milliseconds: 250), (_) async {
+            if (_playingVoicemailId != vm.id) return;
+            final info = await AndroidAudioIO.getFilePosition();
+            if (info.durationMs > 0) {
+              _vmDuration = Duration(milliseconds: info.durationMs);
+            }
+            _vmPosition = Duration(milliseconds: info.positionMs);
+            if (info.durationMs > 0 && info.positionMs >= info.durationMs - 150) {
+              await stopVoicemail();
+              return;
+            }
+            notifyListeners();
+          });
+        } else {
+          return 'MP3 downloaded ($tempPath), but MP3 playback is not supported on this platform yet.';
+        }
+
+        if (!vm.isRead) {
+          unawaited(markVoicemailRead(vm.id, true, folder: vm.folder));
+        }
+        if (voicemailTranscript(vm) == null &&
+            !isTranscribingVoicemail(vm.id) &&
+            _whisper.isReady) {
+          unawaited(transcribeVoicemail(vm, existingAudioPath: tempPath));
+        }
+        return null;
+      }
+
+      final pcm = _decodeWavTo8kPcm16(audio.bytes);
+      if (pcm == null) {
+        return 'Unsupported voicemail audio format (${audio.contentType}, ${audio.bytes.length} bytes).';
+      }
+      final io = (!kIsWeb && Platform.isAndroid)
+          ? AndroidAudioIO()
+          : createPlatformAudioIO();
+      if (io == null) {
+        return 'Audio playback is not available on this platform yet.';
+      }
+      _vmAudio = io;
+      _playingVoicemailId = vm.id;
+      notifyListeners();
+
+      await io.start((_) {}, captureMic: false);
+      const chunk = 160; // 20 ms at 8 kHz
+      var offset = 0;
+      _vmTimer = Timer.periodic(const Duration(milliseconds: 20), (t) {
+        if (_playingVoicemailId != vm.id || offset >= pcm.length) {
+          unawaited(stopVoicemail());
+          return;
+        }
+        final end = (offset + chunk) > pcm.length ? pcm.length : offset + chunk;
+        io.playSamples(Int16List.sublistView(pcm, offset, end));
+        offset = end;
+      });
+      if (!vm.isRead) {
+        unawaited(markVoicemailRead(vm.id, true, folder: vm.folder));
+      }
+      return null;
+    } catch (e) {
+      await stopVoicemail();
+      return 'Could not play voicemail: $e';
+    }
+  }
+
+  Future<void> stopVoicemail() async {
+    _vmTimer?.cancel();
+    _vmTimer = null;
+    _winMp3?.stop();
+    _playingVoicemailId = null;
+    _vmPosition = Duration.zero;
+    _vmDuration = Duration.zero;
+    if (!kIsWeb && Platform.isAndroid) {
+      try {
+        await AndroidAudioIO.stopFile();
+      } catch (_) {}
+    }
+    final temp = _vmTempFilePath;
+    _vmTempFilePath = null;
+    if (temp != null) {
+      try {
+        final f = File(temp);
+        if (await f.exists()) await f.delete();
+      } catch (_) {}
+    }
+    final io = _vmAudio;
+    _vmAudio = null;
+    if (io != null) {
+      try {
+        await io.stop();
+      } catch (_) {}
+    }
+    notifyListeners();
+  }
+
+  static Int16List? _decodeWavTo8kPcm16(Uint8List bytes) {
+    if (bytes.length < 44) return null;
+    final riff = ascii.decode(bytes.sublist(0, 4), allowInvalid: true);
+    final wave = ascii.decode(bytes.sublist(8, 12), allowInvalid: true);
+    if (riff != 'RIFF' || wave != 'WAVE') return null;
+
+    final bd = ByteData.sublistView(bytes);
+    int audioFormat = 1;
+    int channels = 1;
+    int sampleRate = 8000;
+    int bitsPerSample = 16;
+    Uint8List? data;
+
+    var pos = 12;
+    while (pos + 8 <= bytes.length) {
+      final chunkId = ascii.decode(bytes.sublist(pos, pos + 4), allowInvalid: true);
+      final chunkSize = bd.getUint32(pos + 4, Endian.little);
+      final payloadStart = pos + 8;
+      if (payloadStart + chunkSize > bytes.length) break;
+      if (chunkId == 'fmt ' && chunkSize >= 16) {
+        audioFormat = bd.getUint16(payloadStart, Endian.little);
+        channels = bd.getUint16(payloadStart + 2, Endian.little);
+        sampleRate = bd.getUint32(payloadStart + 4, Endian.little);
+        bitsPerSample = bd.getUint16(payloadStart + 14, Endian.little);
+      } else if (chunkId == 'data') {
+        data = Uint8List.sublistView(bytes, payloadStart, payloadStart + chunkSize);
+        break;
+      }
+      pos = payloadStart + chunkSize + (chunkSize.isOdd ? 1 : 0);
+    }
+    if (data == null || data.isEmpty || channels <= 0) return null;
+
+    Int16List mono;
+    if (audioFormat == 1 && bitsPerSample == 16) {
+      final frameCount = data.length ~/ (2 * channels);
+      mono = Int16List(frameCount);
+      final dbd = ByteData.sublistView(data);
+      for (var i = 0; i < frameCount; i++) {
+        mono[i] = dbd.getInt16(i * 2 * channels, Endian.little);
+      }
+    } else if (audioFormat == 7 && bitsPerSample == 8) {
+      // ITU-T G.711 u-law
+      final frameCount = data.length ~/ channels;
+      mono = Int16List(frameCount);
+      for (var i = 0; i < frameCount; i++) {
+        mono[i] = G711Mulaw.decodeSample(data[i * channels]);
+      }
+    } else {
+      return null;
+    }
+
+    if (sampleRate == 8000 || sampleRate <= 0) return mono;
+    final ratio = sampleRate / 8000.0;
+    final outLen = (mono.length / ratio).floor();
+    final out = Int16List(outLen);
+    for (var i = 0; i < outLen; i++) {
+      out[i] = mono[(i * ratio).floor().clamp(0, mono.length - 1)];
+    }
+    return out;
+  }
+
+  Future<void> markVoicemailRead(
+    String id,
+    bool isRead, {
+    String folder = 'INBOX',
+  }) async {
+    final c = _client;
+    if (c is OomaMobileClient) {
+      await c.markVoicemailRead(id, isRead: isRead, folder: folder);
+    } else {
+      await c.markVoicemailRead(id, isRead: isRead);
+    }
     _voicemails = await _client.getVoicemails();
     _teloStatus = await _client.getTeloStatus();
     notifyListeners();
   }
 
-  Future<void> deleteVoicemail(String id) async {
-    await _client.deleteVoicemail(id);
+  Future<void> deleteVoicemail(String id, {String folder = 'INBOX'}) async {
+    if (_playingVoicemailId == id) await stopVoicemail();
+    final c = _client;
+    if (c is OomaMobileClient) {
+      await c.deleteVoicemail(id, folder: folder);
+    } else {
+      await c.deleteVoicemail(id);
+    }
     _voicemails = await _client.getVoicemails();
     _teloStatus = await _client.getTeloStatus();
     notifyListeners();
@@ -905,6 +1251,8 @@ class AppController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _cancelSipReconnect();
+    _vmTimer?.cancel();
+    if (_vmAudio != null) unawaited(_vmAudio!.stop());
     _callTimer?.cancel();
     _callSub?.cancel();
     _sipLogSub?.cancel();

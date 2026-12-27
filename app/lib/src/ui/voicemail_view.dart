@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../state/app_controller.dart';
 
@@ -12,12 +13,19 @@ class VoicemailView extends StatefulWidget {
 }
 
 class _VoicemailViewState extends State<VoicemailView> {
-  String? _playingId;
+  String? _loadingId;
 
   static const _months = [
     'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
     'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
   ];
+
+  static String _formatDuration(Duration d) {
+    final total = d.inSeconds < 0 ? 0 : d.inSeconds;
+    final m = total ~/ 60;
+    final s = (total % 60).toString().padLeft(2, '0');
+    return '$m:$s';
+  }
 
   static String _formatTimestamp(DateTime dt) {
     final local = dt.toLocal();
@@ -97,7 +105,9 @@ class _VoicemailViewState extends State<VoicemailView> {
                         itemCount: items.length,
                         itemBuilder: (context, i) {
                           final vm = items[i];
-                          final isPlaying = _playingId == vm.id;
+                          final isPlaying =
+                              widget.controller.playingVoicemailId == vm.id;
+                          final isLoading = _loadingId == vm.id;
                           return Card(
                             margin: const EdgeInsets.only(bottom: 10),
                             child: Padding(
@@ -149,50 +159,301 @@ class _VoicemailViewState extends State<VoicemailView> {
                                         ),
                                       ),
                                       IconButton.filledTonal(
-                                        tooltip: isPlaying ? 'Pause' : 'Play',
-                                        icon: Icon(
-                                          isPlaying
-                                              ? Icons.pause
-                                              : Icons.play_arrow,
-                                        ),
-                                        onPressed: () {
-                                          setState(() {
-                                            _playingId =
-                                                isPlaying ? null : vm.id;
-                                          });
-                                          if (!vm.isRead) {
-                                            widget.controller
-                                                .markVoicemailRead(vm.id, true);
-                                          }
-                                        },
+                                        tooltip: isPlaying ? 'Stop' : 'Play',
+                                        icon: isLoading
+                                            ? const SizedBox(
+                                                width: 18,
+                                                height: 18,
+                                                child: CircularProgressIndicator(
+                                                  strokeWidth: 2,
+                                                ),
+                                              )
+                                            : Icon(
+                                                isPlaying
+                                                    ? Icons.stop
+                                                    : Icons.play_arrow,
+                                              ),
+                                        onPressed: isLoading
+                                            ? null
+                                            : () async {
+                                                setState(
+                                                  () => _loadingId = vm.id,
+                                                );
+                                                final err = await widget
+                                                    .controller
+                                                    .togglePlayVoicemail(vm);
+                                                if (!mounted) return;
+                                                setState(
+                                                  () => _loadingId = null,
+                                                );
+                                                if (err != null && context.mounted) {
+                                                  ScaffoldMessenger.of(context)
+                                                      .showSnackBar(
+                                                    SnackBar(
+                                                      duration: const Duration(
+                                                        seconds: 12,
+                                                      ),
+                                                      content: SelectableText(
+                                                        err,
+                                                        maxLines: 4,
+                                                      ),
+                                                      action: SnackBarAction(
+                                                        label: 'Copy',
+                                                        onPressed: () {
+                                                          Clipboard.setData(
+                                                            ClipboardData(
+                                                              text: err,
+                                                            ),
+                                                          );
+                                                        },
+                                                      ),
+                                                    ),
+                                                  );
+                                                }
+                                              },
                                       ),
                                       const SizedBox(width: 4),
                                       IconButton(
                                         tooltip: 'Delete',
                                         icon: const Icon(Icons.delete_outline),
-                                        onPressed: () => widget.controller
-                                            .deleteVoicemail(vm.id),
+                                        onPressed: () async {
+                                          try {
+                                            await widget.controller
+                                                .deleteVoicemail(
+                                              vm.id,
+                                              folder: vm.folder,
+                                            );
+                                          } catch (e) {
+                                            if (!context.mounted) return;
+                                            ScaffoldMessenger.of(context)
+                                                .showSnackBar(
+                                              SnackBar(
+                                                content: Text(
+                                                  'Could not delete voicemail: $e',
+                                                ),
+                                              ),
+                                            );
+                                          }
+                                        },
                                       ),
                                     ],
                                   ),
-                                  if (vm.transcript != null &&
-                                      vm.transcript!.isNotEmpty) ...[
-                                    const SizedBox(height: 10),
-                                    Container(
-                                      width: double.infinity,
-                                      padding: const EdgeInsets.all(10),
-                                      decoration: BoxDecoration(
-                                        color: theme
-                                            .colorScheme.surfaceContainerHighest
-                                            .withValues(alpha: 0.6),
-                                        borderRadius: BorderRadius.circular(10),
-                                      ),
-                                      child: Text(
-                                        vm.transcript!,
-                                        style: theme.textTheme.bodySmall,
-                                      ),
+                                  if (isPlaying) ...[
+                                    const SizedBox(height: 8),
+                                    Row(
+                                      children: [
+                                        Text(
+                                          _formatDuration(
+                                            widget.controller.voicemailPosition,
+                                          ),
+                                          style: theme.textTheme.labelSmall
+                                              ?.copyWith(
+                                            color: theme
+                                                .colorScheme.onSurfaceVariant,
+                                            fontFeatures: const [
+                                              FontFeature.tabularFigures(),
+                                            ],
+                                          ),
+                                        ),
+                                        Expanded(
+                                          child: SliderTheme(
+                                            data: SliderTheme.of(context)
+                                                .copyWith(
+                                              trackHeight: 3,
+                                              thumbShape:
+                                                  const RoundSliderThumbShape(
+                                                enabledThumbRadius: 6,
+                                              ),
+                                              overlayShape:
+                                                  const RoundSliderOverlayShape(
+                                                overlayRadius: 12,
+                                              ),
+                                            ),
+                                            child: Slider(
+                                              min: 0,
+                                              max: (widget
+                                                          .controller
+                                                          .voicemailDuration
+                                                          .inMilliseconds >
+                                                      0
+                                                  ? widget
+                                                      .controller
+                                                      .voicemailDuration
+                                                      .inMilliseconds
+                                                  : 1000)
+                                                  .toDouble(),
+                                              value: widget
+                                                  .controller
+                                                  .voicemailPosition
+                                                  .inMilliseconds
+                                                  .clamp(
+                                                    0,
+                                                    widget
+                                                                .controller
+                                                                .voicemailDuration
+                                                                .inMilliseconds >
+                                                            0
+                                                        ? widget
+                                                            .controller
+                                                            .voicemailDuration
+                                                            .inMilliseconds
+                                                        : 1000,
+                                                  )
+                                                  .toDouble(),
+                                              onChanged: (ms) => widget
+                                                  .controller
+                                                  .seekVoicemail(
+                                                Duration(
+                                                  milliseconds: ms.round(),
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                        Text(
+                                          _formatDuration(
+                                            widget.controller.voicemailDuration,
+                                          ),
+                                          style: theme.textTheme.labelSmall
+                                              ?.copyWith(
+                                            color: theme
+                                                .colorScheme.onSurfaceVariant,
+                                            fontFeatures: const [
+                                              FontFeature.tabularFigures(),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   ],
+                                  Builder(
+                                    builder: (context) {
+                                      final transcript = widget.controller
+                                          .voicemailTranscript(vm);
+                                      final txLoading = widget.controller
+                                          .isTranscribingVoicemail(vm.id);
+                                      final txError = widget.controller
+                                          .voicemailTranscriptError(vm.id);
+                                      if (!isPlaying &&
+                                          transcript == null &&
+                                          !txLoading &&
+                                          txError == null) {
+                                        return const SizedBox.shrink();
+                                      }
+                                      return Padding(
+                                        padding: const EdgeInsets.only(top: 10),
+                                        child: Container(
+                                          width: double.infinity,
+                                          padding: const EdgeInsets.all(10),
+                                          decoration: BoxDecoration(
+                                            color: theme.colorScheme
+                                                .surfaceContainerHighest
+                                                .withValues(alpha: 0.6),
+                                            borderRadius:
+                                                BorderRadius.circular(10),
+                                          ),
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Row(
+                                                children: [
+                                                  Icon(
+                                                    Icons.subtitles_outlined,
+                                                    size: 14,
+                                                    color: theme.colorScheme
+                                                        .onSurfaceVariant,
+                                                  ),
+                                                  const SizedBox(width: 6),
+                                                  Text(
+                                                    'Transcript',
+                                                    style: theme
+                                                        .textTheme.labelSmall
+                                                        ?.copyWith(
+                                                      color: theme.colorScheme
+                                                          .onSurfaceVariant,
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                    ),
+                                                  ),
+                                                  const Spacer(),
+                                                  if (txLoading)
+                                                    const SizedBox(
+                                                      width: 12,
+                                                      height: 12,
+                                                      child:
+                                                          CircularProgressIndicator(
+                                                        strokeWidth: 1.8,
+                                                      ),
+                                                    )
+                                                  else if (transcript == null)
+                                                    TextButton(
+                                                      style:
+                                                          TextButton.styleFrom(
+                                                        visualDensity:
+                                                            VisualDensity
+                                                                .compact,
+                                                        padding:
+                                                            const EdgeInsets
+                                                                .symmetric(
+                                                          horizontal: 8,
+                                                        ),
+                                                      ),
+                                                      onPressed: () => widget
+                                                          .controller
+                                                          .transcribeVoicemail(
+                                                        vm,
+                                                      ),
+                                                      child: const Text(
+                                                        'Transcribe',
+                                                      ),
+                                                    ),
+                                                ],
+                                              ),
+                                              const SizedBox(height: 4),
+                                              if (transcript != null)
+                                                SelectableText(
+                                                  transcript,
+                                                  style: theme
+                                                      .textTheme.bodySmall,
+                                                )
+                                              else if (txLoading)
+                                                Text(
+                                                  'Transcribing audio on device...',
+                                                  style: theme
+                                                      .textTheme.bodySmall
+                                                      ?.copyWith(
+                                                    color: theme.colorScheme
+                                                        .onSurfaceVariant,
+                                                    fontStyle: FontStyle.italic,
+                                                  ),
+                                                )
+                                              else if (txError != null)
+                                                SelectableText(
+                                                  txError,
+                                                  style: theme
+                                                      .textTheme.bodySmall
+                                                      ?.copyWith(
+                                                    color: theme
+                                                        .colorScheme.error,
+                                                  ),
+                                                )
+                                              else
+                                                Text(
+                                                  'Transcript will appear here once transcribed.',
+                                                  style: theme
+                                                      .textTheme.bodySmall
+                                                      ?.copyWith(
+                                                    color: theme.colorScheme
+                                                        .onSurfaceVariant,
+                                                  ),
+                                                ),
+                                            ],
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                  ),
                                 ],
                               ),
                             ),

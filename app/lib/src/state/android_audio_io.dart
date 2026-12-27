@@ -51,6 +51,22 @@ class AndroidAudioIO implements AudioIO {
   static Future<void> setSpeakerphone(bool enabled) =>
       _channel.invokeMethod<void>('setSpeakerphone', {'enabled': enabled});
 
+  static Future<void> playFile(String path) =>
+      _channel.invokeMethod<void>('playFile', {'path': path});
+
+  static Future<void> stopFile() => _channel.invokeMethod<void>('stopFile');
+
+  static Future<void> seekFile(int ms) =>
+      _channel.invokeMethod<void>('seekFile', {'ms': ms});
+
+  static Future<({int positionMs, int durationMs})> getFilePosition() async {
+    final map = await _channel.invokeMapMethod<dynamic, dynamic>('getFilePosition');
+    return (
+      positionMs: (map?['positionMs'] as num?)?.toInt() ?? 0,
+      durationMs: (map?['durationMs'] as num?)?.toInt() ?? 0,
+    );
+  }
+
   @override
   Future<void> stop() async {
     _started = false;

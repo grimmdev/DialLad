@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
@@ -614,12 +615,150 @@ class OomaMobileClient implements OomaClient {
     return logs;
   }
 
-  @override
-  Future<void> markVoicemailRead(String id, {required bool isRead}) =>
-      throw UnimplementedError();
+  /// Downloads voicemail audio bytes (follows Ooma's two-step JSON redirect
+  /// returning `{"success":true,"url":"https://.../vm_*.mp3"}`).
+  Future<({Uint8List bytes, String contentType})> downloadVoicemailAudio(
+    String id, {
+    String folder = 'INBOX',
+  }) async {
+    _requireToken();
+    final normalizedFolder = folder == 'inbox' ? 'INBOX' : folder;
+
+    final decoded = await _getJson(
+      '${routes['voicemailInFolder']!}/$normalizedFolder',
+      {'start_index': '0', 'count': '20'},
+    );
+    final raw = (decoded['messages'] as List<dynamic>? ?? const []);
+    String? firstPath;
+    for (final item in raw) {
+      if (item is Map<String, dynamic> && (item['id'] ?? '').toString() == id) {
+        for (final k in const [
+          'recording_url',
+          'audio_url',
+          'media_url',
+          'file_url',
+          'recording',
+          'url',
+          'href',
+          'path',
+        ]) {
+          final v = item[k];
+          if (v is String && v.trim().isNotEmpty) {
+            firstPath = v.trim();
+            break;
+          }
+        }
+        break;
+      }
+    }
+
+    if (firstPath == null || firstPath.isEmpty) {
+      throw http.ClientException('Voicemail $id has no recording URL.');
+    }
+
+    final firstUri = firstPath.startsWith('http')
+        ? Uri.parse(firstPath)
+        : _buildUri(firstPath.startsWith('/') ? firstPath : '/$firstPath');
+    final firstRes = await _http.get(
+      firstUri,
+      headers: const {
+        'User-Agent': _defaultUserAgent,
+        'Accept': 'application/json, audio/*, */*',
+      },
+    );
+    if (firstRes.statusCode < 200 || firstRes.statusCode >= 300) {
+      throw http.ClientException(
+        'GET ${firstUri.path} failed with HTTP ${firstRes.statusCode}',
+        firstUri,
+      );
+    }
+
+    final firstCt = (firstRes.headers['content-type'] ?? '').toLowerCase();
+    if (!firstCt.contains('json')) {
+      return (
+        bytes: firstRes.bodyBytes,
+        contentType: firstCt.isEmpty ? 'audio/mpeg' : firstCt,
+      );
+    }
+
+    final jsonBody = jsonDecode(firstRes.body);
+    final audioUrl = (jsonBody is Map<String, dynamic>)
+        ? (jsonBody['url'] as String?)?.trim()
+        : null;
+    if (audioUrl == null || audioUrl.isEmpty) {
+      throw http.ClientException('Voicemail response missing audio URL.');
+    }
+
+    final audioRes = await _http.get(
+      Uri.parse(audioUrl),
+      headers: const {
+        'User-Agent': _defaultUserAgent,
+        'Accept': 'audio/mpeg, audio/*, */*',
+      },
+    );
+    if (audioRes.statusCode < 200 || audioRes.statusCode >= 300) {
+      throw http.ClientException(
+        'GET voicemail MP3 failed with HTTP ${audioRes.statusCode}',
+        Uri.parse(audioUrl),
+      );
+    }
+    return (
+      bytes: audioRes.bodyBytes,
+      contentType: audioRes.headers['content-type'] ?? 'audio/mpeg',
+    );
+  }
+
+  Future<Map<String, dynamic>> _deleteJson(
+    String path,
+    Map<String, dynamic> body,
+  ) async {
+    _requireToken();
+    final uri = _buildUri(path);
+    final req = http.Request('DELETE', uri)
+      ..headers.addAll(const {
+        'User-Agent': _defaultUserAgent,
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+      })
+      ..body = jsonEncode(body);
+    final streamed = await _http.send(req);
+    final res = await http.Response.fromStream(streamed);
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw http.ClientException(
+        'DELETE ${uri.path} failed with HTTP ${res.statusCode}',
+        uri,
+      );
+    }
+    if (res.body.trim().isEmpty) return const {};
+    return jsonDecode(res.body) as Map<String, dynamic>;
+  }
 
   @override
-  Future<void> deleteVoicemail(String id) => throw UnimplementedError();
+  Future<void> markVoicemailRead(
+    String id, {
+    required bool isRead,
+    String folder = 'INBOX',
+  }) async {
+    final normalizedFolder = folder == 'inbox' ? 'INBOX' : folder;
+    await _putJson(routes['voicemailMessages']!, {
+      'messages': [
+        {'id': id, 'folder': normalizedFolder, 'is_new': !isRead},
+      ],
+    });
+  }
+
+  @override
+  Future<void> deleteVoicemail(
+    String id, {
+    String folder = 'INBOX',
+  }) async {
+    final normalizedFolder = folder == 'inbox' ? 'INBOX' : folder;
+    await _deleteJson(routes['voicemailMessages']!, {
+      'messages': [
+        {'id': id, 'folder': normalizedFolder},
+      ],
+    });
+  }
 
   Future<Map<String, dynamic>> _postJson(
     String path,
