@@ -13,6 +13,7 @@ import 'mcp.dart';
 import 'secret_box.dart';
 import 'security.dart';
 import 'webhooks.dart';
+import 'ws_audio_io.dart';
 
 /// Secure REST + WebSocket gateway wrapping `OomaMobileClient` & `SipCallEngine`.
 class DialLadServer {
@@ -22,7 +23,7 @@ class DialLadServer {
     SipCallEngine? callEngine,
     WebhookDispatcher? webhooks,
   })  : _ooma = oomaClient ?? OomaMobileClient(),
-        _sip = callEngine ?? SipCallEngine(),
+        _wsAudio = WebSocketAudioIO(),
         _secretBox = SecretBox(config.encryptionKey),
         _stateFile = File('${config.dataDir}${Platform.pathSeparator}state.enc'),
         _webhooks = webhooks ??
@@ -30,6 +31,7 @@ class DialLadServer {
               url: config.webhookUrl,
               secret: config.webhookSecret,
             ) {
+    _sip = callEngine ?? SipCallEngine(audioIO: _wsAudio);
     _mcp = McpHandler(
       ooma: _ooma,
       sip: _sip,
@@ -42,7 +44,8 @@ class DialLadServer {
 
   final ServerConfig config;
   final OomaMobileClient _ooma;
-  final SipCallEngine _sip;
+  final WebSocketAudioIO _wsAudio;
+  late final SipCallEngine _sip;
   final SecretBox _secretBox;
   final File _stateFile;
   final WebhookDispatcher _webhooks;
@@ -208,7 +211,7 @@ class DialLadServer {
     }
 
     // Allow WebSocket clients to pass `?token=` when headers aren't available.
-    if (req.url.path == 'api/events') {
+    if (req.url.path == 'api/events' || req.url.path == 'api/sip/audio') {
       final qToken = req.url.queryParameters['token'];
       if (qToken != null && qToken.isNotEmpty) {
         final claims = verifyJwt(qToken, config.jwtSecret);
@@ -397,6 +400,15 @@ class DialLadServer {
       });
     });
 
+    router.get('/api/voicemails/<id>/recording', (Request req, String id) async {
+      final folder = req.url.queryParameters['folder'] ?? 'INBOX';
+      final audio = await _ooma.downloadVoicemailAudio(id, folder: folder);
+      return Response.ok(
+        audio.bytes,
+        headers: {'content-type': audio.contentType},
+      );
+    });
+
     router.get('/api/contacts', (Request req) async {
       final contacts = await _ooma.getContacts();
       return _json({
@@ -519,6 +531,25 @@ class DialLadServer {
       }),
     );
 
+    router.get(
+      '/api/sip/audio',
+      webSocketHandler((WebSocketChannel ws, String? _) {
+        _wsAudio.attach(ws);
+        ws.sink.add(jsonEncode({
+          'event': 'audio_ready',
+          'format': 'pcm_s16le',
+          'sample_rate': 8000,
+          'channels': 1,
+          'sip_state': _callState.name,
+        }));
+        ws.stream.listen(
+          _wsAudio.pushInboundPcm,
+          onDone: () => _wsAudio.detach(ws),
+          onError: (_) => _wsAudio.detach(ws),
+        );
+      }),
+    );
+
     Middleware authMiddleware() {
       return (Handler inner) {
         return (Request req) async {
@@ -549,6 +580,7 @@ class DialLadServer {
       await ws.sink.close();
     }
     _wsClients.clear();
+    await _wsAudio.dispose();
     await _sip.dispose();
   }
 }

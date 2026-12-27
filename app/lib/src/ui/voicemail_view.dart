@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../state/app_controller.dart';
+import 'animated_widgets.dart';
 
 class VoicemailView extends StatefulWidget {
   const VoicemailView({super.key, required this.controller});
@@ -74,7 +75,18 @@ class _VoicemailViewState extends State<VoicemailView> {
               child: RefreshIndicator(
                 onRefresh: widget.controller.refreshAll,
                 child: items.isEmpty
-                    ? ListView(
+                    ? (widget.controller.busy
+                        ? ListView(
+                            padding: EdgeInsets.all(pad),
+                            children: const [
+                              ShimmerPlaceholder(height: 82),
+                              SizedBox(height: 10),
+                              ShimmerPlaceholder(height: 82),
+                              SizedBox(height: 10),
+                              ShimmerPlaceholder(height: 82),
+                            ],
+                          )
+                        : ListView(
                         children: [
                           const SizedBox(height: 80),
                           Icon(
@@ -99,7 +111,7 @@ class _VoicemailViewState extends State<VoicemailView> {
                             ),
                           ),
                         ],
-                      )
+                      ))
                     : ListView.builder(
                         padding: EdgeInsets.all(pad),
                         itemCount: items.length,

@@ -210,6 +210,29 @@ class SessionStore {
     } catch (_) {}
   }
 
+  Future<Map<String, String>> loadTranscripts() async {
+    try {
+      final f = await _file('transcripts');
+      if (f == null || !await f.exists()) return {};
+      final raw = (await f.readAsString()).trim();
+      if (raw.isEmpty) return {};
+      final plain = raw.startsWith('{') ? raw : await _decrypt(raw);
+      final data = jsonDecode(plain) as Map<String, dynamic>;
+      return data.map((k, v) => MapEntry(k, v.toString()));
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Future<void> saveTranscripts(Map<String, String> transcripts) async {
+    try {
+      final f = await _file('transcripts');
+      if (f == null) return;
+      await f.parent.create(recursive: true);
+      await f.writeAsString(await _encrypt(jsonEncode(transcripts)));
+    } catch (_) {}
+  }
+
   Future<void> clear() async {
     try {
       final f = await _file();

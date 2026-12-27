@@ -40,6 +40,15 @@ class McpHandler {
         },
       ),
       _tool('list_voicemails', 'List voicemail messages and transcripts.'),
+      _tool(
+        'get_voicemail_audio',
+        'Download a voicemail MP3 as base64 so an AI can listen or transcribe it.',
+        properties: {
+          'id': {'type': 'string'},
+          'folder': {'type': 'string', 'description': 'Folder name (default INBOX).'},
+        },
+        required: ['id'],
+      ),
       _tool('list_contacts', 'List Ooma contacts.'),
       _tool(
         'add_contact',
@@ -206,6 +215,17 @@ class McpHandler {
               'folder': v.folder,
             },
         ];
+      case 'get_voicemail_audio':
+        final vmId = (args['id'] as String? ?? '').trim();
+        if (vmId.isEmpty) throw ArgumentError('id is required');
+        final folder = (args['folder'] as String?) ?? 'INBOX';
+        final audio = await ooma.downloadVoicemailAudio(vmId, folder: folder);
+        return {
+          'id': vmId,
+          'content_type': audio.contentType,
+          'size_bytes': audio.bytes.length,
+          'base64': base64.encode(audio.bytes),
+        };
       case 'list_contacts':
         final contacts = await ooma.getContacts();
         return [

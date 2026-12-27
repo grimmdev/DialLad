@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'audio_io.dart';
+import 'linux_audio_io.dart';
 
 const int _waveFormatPcm = 1;
 const int _waveMapper = 0xFFFFFFFF;
@@ -316,6 +317,9 @@ class WindowsAudioIO implements AudioIO {
 AudioIO? createPlatformAudioIO() {
   if (Platform.isWindows) {
     return WindowsAudioIO();
+  }
+  if (Platform.isLinux) {
+    return LinuxAudioIO();
   }
   return null;
 }

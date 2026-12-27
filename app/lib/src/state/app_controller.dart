@@ -77,9 +77,17 @@ class AppController extends ChangeNotifier {
     _bindCallEngine(_callEngine);
     if (client == null) {
       unawaited(tryRestorePrefs());
+      unawaited(tryRestoreTranscripts());
       unawaited(tryRestoreSession());
       unawaited(ensureWhisperModel());
     }
+  }
+
+  Future<void> tryRestoreTranscripts() async {
+    final loaded = await _sessionStore.loadTranscripts();
+    if (loaded.isEmpty) return;
+    _localTranscripts.addAll(loaded);
+    notifyListeners();
   }
 
   Future<void> tryRestorePrefs() async {
@@ -256,6 +264,7 @@ class AppController extends ChangeNotifier {
       );
       if (res.text != null) {
         _localTranscripts[vm.id] = res.text!;
+        unawaited(_sessionStore.saveTranscripts(_localTranscripts));
       } else if (res.error != null) {
         _transcriptErrors[vm.id] = res.error!;
       }
@@ -979,6 +988,7 @@ class AppController extends ChangeNotifier {
   AudioIO? _vmAudio;
   Timer? _vmTimer;
   WindowsMp3Player? _winMp3;
+  Process? _linuxMp3Process;
   String? _playingVoicemailId;
   String? _vmTempFilePath;
   Duration _vmPosition = Duration.zero;
@@ -1076,6 +1086,25 @@ class AppController extends ChangeNotifier {
             }
             notifyListeners();
           });
+        } else if (!kIsWeb && Platform.isLinux) {
+          Process? proc;
+          for (final cmd in const [
+            ['mpv', '--no-video'],
+            ['ffplay', '-nodisp', '-autoexit', '-loglevel', 'quiet'],
+          ]) {
+            try {
+              proc = await Process.start(cmd.first, [...cmd.skip(1), tempPath]);
+              break;
+            } catch (_) {}
+          }
+          if (proc == null) {
+            await stopVoicemail();
+            return 'Install mpv or ffplay to play MP3 voicemails on Linux.';
+          }
+          _linuxMp3Process = proc;
+          unawaited(proc.exitCode.then((_) {
+            if (_playingVoicemailId == vm.id) unawaited(stopVoicemail());
+          }));
         } else {
           return 'MP3 downloaded ($tempPath), but MP3 playback is not supported on this platform yet.';
         }
@@ -1131,6 +1160,8 @@ class AppController extends ChangeNotifier {
     _vmTimer?.cancel();
     _vmTimer = null;
     _winMp3?.stop();
+    _linuxMp3Process?.kill();
+    _linuxMp3Process = null;
     _playingVoicemailId = null;
     _vmPosition = Duration.zero;
     _vmDuration = Duration.zero;

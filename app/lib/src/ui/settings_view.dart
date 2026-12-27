@@ -852,6 +852,40 @@ class _SettingsViewState extends State<SettingsView> {
                   value: c.mcpAllowPrefsWrite,
                   onChanged: c.setMcpAllowPrefsWrite,
                 ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: OutlinedButton.icon(
+                      icon: const Icon(Icons.data_object, size: 18),
+                      label: const Text('Copy MCP Config JSON'),
+                      onPressed: c.mcpApiKey.isEmpty
+                          ? null
+                          : () async {
+                              final snippet =
+                                  '{\n'
+                                  '  "mcpServers": {\n'
+                                  '    "diallad": {\n'
+                                  '      "url": "${c.mcpEndpointUrl}",\n'
+                                  '      "headers": {\n'
+                                  '        "X-API-Key": "${c.mcpApiKey}"\n'
+                                  '      }\n'
+                                  '    }\n'
+                                  '  }\n'
+                                  '}';
+                              await Clipboard.setData(
+                                ClipboardData(text: snippet),
+                              );
+                              if (!context.mounted) return;
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text('MCP config JSON copied'),
+                                ),
+                              );
+                            },
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
