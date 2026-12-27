@@ -2,10 +2,13 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:ooma_client/ooma_client.dart';
 
 import '../state/app_controller.dart';
+import '../state/update_checker.dart';
 import 'permissions_sheet.dart';
+import 'update_dialog.dart';
 
 class SettingsView extends StatefulWidget {
   const SettingsView({super.key, required this.controller});
@@ -722,6 +725,159 @@ class _SettingsViewState extends State<SettingsView> {
               ),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => showPermissionsSheet(context),
+            ),
+          ),
+        ],
+        if (c.mcpSupported) ...[
+          const SizedBox(height: 16),
+          Card(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+                  child: Row(
+                    children: [
+                      Text(
+                        'Local MCP Server (AI Tools)',
+                        style: theme.textTheme.titleMedium,
+                      ),
+                      const Spacer(),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: (c.mcpRunning ? Colors.green : theme.colorScheme.outline)
+                              .withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          c.mcpRunning ? 'Running' : 'Stopped',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: c.mcpRunning
+                                ? Colors.green
+                                : theme.colorScheme.onSurfaceVariant,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                SwitchListTile(
+                  title: const Text('Enable Local MCP Server'),
+                  subtitle: Text(
+                    c.mcpLastError != null
+                        ? 'Error: ${c.mcpLastError}'
+                        : 'Localhost only: ${c.mcpEndpointUrl}',
+                  ),
+                  value: c.mcpEnabled,
+                  onChanged: (v) => c.setMcpEnabled(v),
+                ),
+                ListTile(
+                  title: const Text('Port'),
+                  subtitle: const Text('1024 - 65535 (127.0.0.1)'),
+                  trailing: SizedBox(
+                    width: 96,
+                    child: TextFormField(
+                      key: ValueKey('mcp-port-${c.mcpPort}'),
+                      initialValue: '${c.mcpPort}',
+                      keyboardType: TextInputType.number,
+                      textAlign: TextAlign.end,
+                      decoration: const InputDecoration(
+                        isDense: true,
+                        border: OutlineInputBorder(),
+                      ),
+                      onFieldSubmitted: (raw) {
+                        final parsed = int.tryParse(raw.trim());
+                        if (parsed != null && parsed >= 1024 && parsed <= 65535) {
+                          c.setMcpPort(parsed);
+                        }
+                      },
+                    ),
+                  ),
+                ),
+                ListTile(
+                  title: const Text('API Key'),
+                  subtitle: Text(
+                    c.mcpApiKey.isEmpty
+                        ? 'Generated when enabled'
+                        : '${c.mcpApiKey.substring(0, 8)}...${c.mcpApiKey.substring(c.mcpApiKey.length - 6)}',
+                    style: const TextStyle(fontFamily: 'monospace'),
+                  ),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        tooltip: 'Copy API key',
+                        icon: const Icon(Icons.copy_outlined),
+                        onPressed: c.mcpApiKey.isEmpty
+                            ? null
+                            : () async {
+                                await Clipboard.setData(
+                                  ClipboardData(text: c.mcpApiKey),
+                                );
+                                if (!context.mounted) return;
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text('MCP API key copied'),
+                                  ),
+                                );
+                              },
+                      ),
+                      IconButton(
+                        tooltip: 'Regenerate API key',
+                        icon: const Icon(Icons.refresh),
+                        onPressed: c.regenerateMcpApiKey,
+                      ),
+                    ],
+                  ),
+                ),
+                SwitchListTile(
+                  title: const Text('Allow Call Tools'),
+                  subtitle: const Text(
+                    'Lets AI place, answer, decline, hang up, and send DTMF',
+                  ),
+                  value: c.mcpAllowCalls,
+                  onChanged: c.setMcpAllowCalls,
+                ),
+                SwitchListTile(
+                  title: const Text('Allow Preference Changes'),
+                  subtitle: const Text(
+                    'Lets AI modify forwarding, privacy, blocking, and voicemail settings',
+                  ),
+                  value: c.mcpAllowPrefsWrite,
+                  onChanged: c.setMcpAllowPrefsWrite,
+                ),
+              ],
+            ),
+          ),
+        ],
+        if (!kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isAndroid)) ...[
+          const SizedBox(height: 16),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.system_update_outlined),
+              title: const Text('Check for Updates'),
+              subtitle: const Text('Installed: v$currentAppVersion'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () async {
+                final info = await UpdateChecker.checkForUpdate();
+                if (!context.mounted) return;
+                if (info != null) {
+                  await showUpdateDialog(context, info);
+                } else {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                        'You are up to date (v$currentAppVersion).',
+                      ),
+                    ),
+                  );
+                }
+              },
             ),
           ),
         ],

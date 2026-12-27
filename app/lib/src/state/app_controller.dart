@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:ooma_client/ooma_client.dart';
 
 import 'android_audio_io.dart';
+import 'local_mcp_server.dart';
 import 'session_store.dart';
 
 enum AppTab { dashboard, dialer, calls, voicemail, contacts, settings }
@@ -56,6 +57,19 @@ class AppController extends ChangeNotifier {
         _toneGenerator = ToneGenerator(
           audioIO: (!kIsWeb && Platform.isAndroid) ? AndroidAudioIO() : null,
         ) {
+    if (!kIsWeb && (Platform.isWindows || Platform.isLinux)) {
+      _mcpApiKey = LocalMcpServer.generateApiKey();
+      _mcpServer = LocalMcpServer(
+        client: _client,
+        callEngine: _callEngine,
+        getCallState: () => _callState,
+      )..configure(
+          port: _mcpPort,
+          apiKey: _mcpApiKey,
+          allowCalls: _mcpAllowCalls,
+          allowPrefsWrite: _mcpAllowPrefsWrite,
+        );
+    }
     _bindCallEngine(_callEngine);
     if (client == null) {
       unawaited(tryRestorePrefs());
@@ -92,6 +106,26 @@ class AppController extends ChangeNotifier {
     }
     if (prefs.micVolume != null) {
       _micVolume = prefs.micVolume!.clamp(0.0, 1.0);
+    }
+    if (_mcpServer != null) {
+      if (prefs.mcpPort != null) _mcpPort = prefs.mcpPort!.clamp(1024, 65535);
+      if (prefs.mcpApiKey != null && prefs.mcpApiKey!.isNotEmpty) {
+        _mcpApiKey = prefs.mcpApiKey!;
+      }
+      if (prefs.mcpAllowCalls != null) _mcpAllowCalls = prefs.mcpAllowCalls!;
+      if (prefs.mcpAllowPrefsWrite != null) {
+        _mcpAllowPrefsWrite = prefs.mcpAllowPrefsWrite!;
+      }
+      if (prefs.mcpEnabled != null) _mcpEnabled = prefs.mcpEnabled!;
+      _mcpServer!.configure(
+        port: _mcpPort,
+        apiKey: _mcpApiKey,
+        allowCalls: _mcpAllowCalls,
+        allowPrefsWrite: _mcpAllowPrefsWrite,
+      );
+      if (_mcpEnabled) {
+        unawaited(_mcpServer!.start().then((_) => notifyListeners()));
+      }
     }
     _syncEngineGains();
     _syncWindowsTrayTheme();
@@ -144,6 +178,11 @@ class AppController extends ChangeNotifier {
         ringVolume: _ringVolume,
         callVolume: _callVolume,
         micVolume: _micVolume,
+        mcpEnabled: _mcpEnabled,
+        mcpPort: _mcpPort,
+        mcpApiKey: _mcpApiKey,
+        mcpAllowCalls: _mcpAllowCalls,
+        mcpAllowPrefsWrite: _mcpAllowPrefsWrite,
       ),
     );
   }
@@ -151,6 +190,12 @@ class AppController extends ChangeNotifier {
   final OomaClient _client;
   final CallEngine _callEngine;
   final SessionStore _sessionStore;
+  LocalMcpServer? _mcpServer;
+  bool _mcpEnabled = false;
+  int _mcpPort = 8765;
+  String _mcpApiKey = '';
+  bool _mcpAllowCalls = false;
+  bool _mcpAllowPrefsWrite = false;
   StreamSubscription<CallState>? _callSub;
   StreamSubscription<String>? _sipLogSub;
   Timer? _callTimer;
@@ -274,6 +319,93 @@ class AppController extends ChangeNotifier {
   double get ringVolume => _ringVolume;
   double get callVolume => _callVolume;
   double get micVolume => _micVolume;
+  bool get mcpSupported => _mcpServer != null;
+  bool get mcpEnabled => _mcpEnabled;
+  bool get mcpRunning => _mcpServer?.isRunning ?? false;
+  int get mcpPort => _mcpPort;
+  String get mcpEndpointUrl => _mcpServer?.endpointUrl ?? 'http://127.0.0.1:$_mcpPort/mcp';
+  String get mcpApiKey => _mcpApiKey;
+  bool get mcpAllowCalls => _mcpAllowCalls;
+  bool get mcpAllowPrefsWrite => _mcpAllowPrefsWrite;
+  String? get mcpLastError => _mcpServer?.lastError;
+
+  Future<void> setMcpEnabled(bool enabled) async {
+    final srv = _mcpServer;
+    if (srv == null) return;
+    _mcpEnabled = enabled;
+    srv.configure(
+      port: _mcpPort,
+      apiKey: _mcpApiKey,
+      allowCalls: _mcpAllowCalls,
+      allowPrefsWrite: _mcpAllowPrefsWrite,
+    );
+    if (enabled) {
+      await srv.start();
+    } else {
+      await srv.stop();
+    }
+    _persistPrefs();
+    notifyListeners();
+  }
+
+  Future<void> setMcpPort(int port) async {
+    final srv = _mcpServer;
+    if (srv == null) return;
+    _mcpPort = port.clamp(1024, 65535);
+    srv.configure(
+      port: _mcpPort,
+      apiKey: _mcpApiKey,
+      allowCalls: _mcpAllowCalls,
+      allowPrefsWrite: _mcpAllowPrefsWrite,
+    );
+    if (_mcpEnabled) {
+      await srv.start();
+    }
+    _persistPrefs();
+    notifyListeners();
+  }
+
+  void setMcpAllowCalls(bool allow) {
+    final srv = _mcpServer;
+    if (srv == null) return;
+    _mcpAllowCalls = allow;
+    srv.configure(
+      port: _mcpPort,
+      apiKey: _mcpApiKey,
+      allowCalls: _mcpAllowCalls,
+      allowPrefsWrite: _mcpAllowPrefsWrite,
+    );
+    _persistPrefs();
+    notifyListeners();
+  }
+
+  void setMcpAllowPrefsWrite(bool allow) {
+    final srv = _mcpServer;
+    if (srv == null) return;
+    _mcpAllowPrefsWrite = allow;
+    srv.configure(
+      port: _mcpPort,
+      apiKey: _mcpApiKey,
+      allowCalls: _mcpAllowCalls,
+      allowPrefsWrite: _mcpAllowPrefsWrite,
+    );
+    _persistPrefs();
+    notifyListeners();
+  }
+
+  void regenerateMcpApiKey() {
+    final srv = _mcpServer;
+    if (srv == null) return;
+    _mcpApiKey = LocalMcpServer.generateApiKey();
+    srv.configure(
+      port: _mcpPort,
+      apiKey: _mcpApiKey,
+      allowCalls: _mcpAllowCalls,
+      allowPrefsWrite: _mcpAllowPrefsWrite,
+    );
+    _persistPrefs();
+    notifyListeners();
+  }
 
   void setRingVolume(double value) {
     _ringVolume = value.clamp(0.0, 1.0);
@@ -777,6 +909,9 @@ class AppController extends ChangeNotifier {
     _callSub?.cancel();
     _sipLogSub?.cancel();
     unawaited(_toneGenerator.stop());
+    if (_mcpServer != null) {
+      unawaited(_mcpServer!.stop());
+    }
     _callEngine.dispose();
     super.dispose();
   }

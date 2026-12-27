@@ -33,6 +33,11 @@ class SavedAppPrefs {
     this.ringVolume,
     this.callVolume,
     this.micVolume,
+    this.mcpEnabled,
+    this.mcpPort,
+    this.mcpApiKey,
+    this.mcpAllowCalls,
+    this.mcpAllowPrefsWrite,
   });
 
   final String? themeMode;
@@ -42,6 +47,11 @@ class SavedAppPrefs {
   final double? ringVolume;
   final double? callVolume;
   final double? micVolume;
+  final bool? mcpEnabled;
+  final int? mcpPort;
+  final String? mcpApiKey;
+  final bool? mcpAllowCalls;
+  final bool? mcpAllowPrefsWrite;
 }
 
 class SessionStore {
@@ -153,6 +163,11 @@ class SessionStore {
         ringVolume: (data['ring_volume'] as num?)?.toDouble(),
         callVolume: (data['call_volume'] as num?)?.toDouble(),
         micVolume: (data['mic_volume'] as num?)?.toDouble(),
+        mcpEnabled: data['mcp_enabled'] as bool?,
+        mcpPort: (data['mcp_port'] as num?)?.toInt(),
+        mcpApiKey: data['mcp_api_key'] as String?,
+        mcpAllowCalls: data['mcp_allow_calls'] as bool?,
+        mcpAllowPrefsWrite: data['mcp_allow_prefs_write'] as bool?,
       );
     } catch (_) {
       return null;
@@ -167,6 +182,11 @@ class SessionStore {
     required double ringVolume,
     required double callVolume,
     required double micVolume,
+    bool mcpEnabled = false,
+    int mcpPort = 8765,
+    String mcpApiKey = '',
+    bool mcpAllowCalls = false,
+    bool mcpAllowPrefsWrite = false,
   }) async {
     try {
       final f = await _file('prefs');
@@ -180,6 +200,11 @@ class SessionStore {
         'ring_volume': ringVolume,
         'call_volume': callVolume,
         'mic_volume': micVolume,
+        'mcp_enabled': mcpEnabled,
+        'mcp_port': mcpPort,
+        'mcp_api_key': mcpApiKey,
+        'mcp_allow_calls': mcpAllowCalls,
+        'mcp_allow_prefs_write': mcpAllowPrefsWrite,
       });
       await f.writeAsString(await _encrypt(plain));
     } catch (_) {}

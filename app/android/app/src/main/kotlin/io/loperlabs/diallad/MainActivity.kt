@@ -37,6 +37,7 @@ class MainActivity : FlutterActivity() {
         private const val STORAGE_CHANNEL = "io.loperlabs.diallad/storage"
         private const val SERVICE_CHANNEL = "io.loperlabs.diallad/service"
         private const val PERMS_CHANNEL = "io.loperlabs.diallad/permissions"
+        private const val LAUNCHER_CHANNEL = "io.loperlabs.diallad/launcher"
         private const val KEY_ALIAS = "diallad_session_aes256"
         private const val REQ_PICK_FOLDER = 9101
         private const val REQ_NOTIF_PERM = 9102
@@ -196,6 +197,23 @@ class MainActivity : FlutterActivity() {
                             startActivity(fallback)
                         }
                         result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, LAUNCHER_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "openUrl" -> {
+                        val url = call.argument<String>("url") ?: ""
+                        try {
+                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                            startActivity(intent)
+                            result.success(true)
+                        } catch (_: Exception) {
+                            result.success(false)
+                        }
                     }
                     else -> result.notImplemented()
                 }

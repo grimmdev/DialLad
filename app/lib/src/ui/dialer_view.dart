@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:ooma_client/ooma_client.dart';
 
 import '../state/app_controller.dart';
+import 'animated_widgets.dart';
 
 class DialerView extends StatefulWidget {
   const DialerView({super.key, required this.controller});
@@ -99,12 +100,8 @@ class _DialerViewState extends State<DialerView> {
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           if (controller.isRecording) ...[
-                            const Icon(
-                              Icons.fiber_manual_record,
-                              color: Colors.red,
-                              size: 11,
-                            ),
-                            const SizedBox(width: 4),
+                            const PulsingDot(color: Colors.red, size: 9),
+                            const SizedBox(width: 5),
                             const Text(
                               'REC',
                               style: TextStyle(
@@ -207,32 +204,41 @@ class _DialerViewState extends State<DialerView> {
                   SizedBox(
                     width: 74,
                     height: 74,
-                    child: inCall
-                        ? IconButton.filled(
-                            style: IconButton.styleFrom(
-                              backgroundColor: theme.colorScheme.error,
-                              foregroundColor: theme.colorScheme.onError,
+                    child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 200),
+                      transitionBuilder: (child, anim) => ScaleTransition(
+                        scale: anim,
+                        child: FadeTransition(opacity: anim, child: child),
+                      ),
+                      child: inCall
+                          ? IconButton.filled(
+                              key: const ValueKey('hangup'),
+                              style: IconButton.styleFrom(
+                                backgroundColor: theme.colorScheme.error,
+                                foregroundColor: theme.colorScheme.onError,
+                              ),
+                              tooltip: 'Hang Up',
+                              iconSize: 32,
+                              onPressed: controller.hangUp,
+                              icon: const Icon(Icons.call_end),
+                            )
+                          : IconButton.filled(
+                              key: const ValueKey('call'),
+                              style: IconButton.styleFrom(
+                                backgroundColor: Colors.green.shade600,
+                                foregroundColor: Colors.white,
+                                disabledBackgroundColor:
+                                    theme.colorScheme.surfaceContainerHighest,
+                              ),
+                              tooltip: 'Call',
+                              iconSize: 32,
+                              onPressed: controller.dialBuffer.trim().isEmpty
+                                  ? null
+                                  : () => controller
+                                      .callNumber(controller.dialBuffer),
+                              icon: const Icon(Icons.call),
                             ),
-                            tooltip: 'Hang Up',
-                            iconSize: 32,
-                            onPressed: controller.hangUp,
-                            icon: const Icon(Icons.call_end),
-                          )
-                        : IconButton.filled(
-                            style: IconButton.styleFrom(
-                              backgroundColor: Colors.green.shade600,
-                              foregroundColor: Colors.white,
-                              disabledBackgroundColor:
-                                  theme.colorScheme.surfaceContainerHighest,
-                            ),
-                            tooltip: 'Call',
-                            iconSize: 32,
-                            onPressed: controller.dialBuffer.trim().isEmpty
-                                ? null
-                                : () => controller
-                                    .callNumber(controller.dialBuffer),
-                            icon: const Icon(Icons.call),
-                          ),
+                    ),
                   ),
                   SizedBox(
                     width: 60,

@@ -6,12 +6,15 @@ import 'package:ooma_client/ooma_client.dart';
 
 import '../state/android_audio_io.dart';
 import '../state/app_controller.dart';
+import '../state/update_checker.dart';
+import 'animated_widgets.dart';
 import 'call_logs_view.dart';
 import 'contacts_view.dart';
 import 'dashboard_view.dart';
 import 'dialer_view.dart';
 import 'permissions_sheet.dart';
 import 'settings_view.dart';
+import 'update_dialog.dart';
 import 'voicemail_view.dart';
 
 class HomeShell extends StatefulWidget {
@@ -26,12 +29,25 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> {
   AppController get controller => widget.controller;
   bool _checkedPerms = false;
+  bool _checkedUpdate = false;
 
   @override
   void initState() {
     super.initState();
-    if (!kIsWeb && Platform.isAndroid) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _checkPermissions());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!kIsWeb && Platform.isAndroid) {
+        _checkPermissions();
+      }
+      _checkForUpdates();
+    });
+  }
+
+  Future<void> _checkForUpdates() async {
+    if (_checkedUpdate || !mounted) return;
+    _checkedUpdate = true;
+    final info = await UpdateChecker.checkForUpdate();
+    if (info != null && mounted) {
+      await showUpdateDialog(context, info);
     }
   }
 
@@ -56,7 +72,7 @@ class _HomeShellState extends State<HomeShell> {
   ];
 
   Widget _buildBody(AppTab tab) {
-    return switch (tab) {
+    final child = switch (tab) {
       AppTab.dashboard => DashboardView(controller: controller),
       AppTab.dialer => DialerView(controller: controller),
       AppTab.calls => CallLogsView(controller: controller),
@@ -64,6 +80,22 @@ class _HomeShellState extends State<HomeShell> {
       AppTab.contacts => ContactsView(controller: controller),
       AppTab.settings => SettingsView(controller: controller),
     };
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 220),
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeInCubic,
+      transitionBuilder: (widget, anim) => FadeTransition(
+        opacity: anim,
+        child: SlideTransition(
+          position: Tween<Offset>(
+            begin: const Offset(0, 0.025),
+            end: Offset.zero,
+          ).animate(anim),
+          child: widget,
+        ),
+      ),
+      child: KeyedSubtree(key: ValueKey(tab), child: child),
+    );
   }
 
   Widget _buildIncomingBanner(BuildContext context, {required bool compact}) {
@@ -89,10 +121,18 @@ class _HomeShellState extends State<HomeShell> {
               children: [
                 Row(
                   children: [
-                    CircleAvatar(
-                      radius: 20,
-                      backgroundColor: Colors.green.withValues(alpha: 0.18),
-                      child: const Icon(Icons.ring_volume, color: Colors.green, size: 20),
+                    PulseRing(
+                      color: Colors.green,
+                      size: 46,
+                      child: CircleAvatar(
+                        radius: 19,
+                        backgroundColor: Colors.green.withValues(alpha: 0.2),
+                        child: const Icon(
+                          Icons.ring_volume,
+                          color: Colors.green,
+                          size: 20,
+                        ),
+                      ),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
@@ -172,7 +212,15 @@ class _HomeShellState extends State<HomeShell> {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
         child: Row(
           children: [
-            Icon(Icons.ring_volume, color: theme.colorScheme.onPrimaryContainer),
+            PulseRing(
+              color: Colors.green,
+              size: 40,
+              child: Icon(
+                Icons.ring_volume,
+                color: theme.colorScheme.onPrimaryContainer,
+                size: 20,
+              ),
+            ),
             const SizedBox(width: 12),
             Expanded(
               child: Text(
@@ -434,8 +482,13 @@ class _HomeShellState extends State<HomeShell> {
                 Expanded(
                   child: Column(
                     children: [
-                      if (isIncoming)
-                        _buildIncomingBanner(context, compact: false),
+                      AnimatedSize(
+                        duration: const Duration(milliseconds: 220),
+                        curve: Curves.easeOutCubic,
+                        child: isIncoming
+                            ? _buildIncomingBanner(context, compact: false)
+                            : const SizedBox.shrink(),
+                      ),
                       Expanded(child: _buildBody(controller.tab)),
                     ],
                   ),
@@ -491,7 +544,13 @@ class _HomeShellState extends State<HomeShell> {
           ),
           body: Column(
             children: [
-              if (isIncoming) _buildIncomingBanner(context, compact: true),
+              AnimatedSize(
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeOutCubic,
+                child: isIncoming
+                    ? _buildIncomingBanner(context, compact: true)
+                    : const SizedBox.shrink(),
+              ),
               Expanded(child: _buildBody(controller.tab)),
             ],
           ),
