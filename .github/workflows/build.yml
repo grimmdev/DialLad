@@ -193,6 +193,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
+          pattern: diallad-*
           path: artifacts
           merge-multiple: true
 

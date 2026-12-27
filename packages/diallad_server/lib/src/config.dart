@@ -24,6 +24,8 @@ class ServerConfig {
     this.webhookSecret,
     this.tlsCertPath,
     this.tlsKeyPath,
+    this.mcpAllowCalls = false,
+    this.mcpAllowPrefsWrite = false,
     this.generatedSecret = false,
     this.generatedEncryptionKey = false,
     this.usedDefaultPassword = false,
@@ -45,6 +47,8 @@ class ServerConfig {
   final String? webhookSecret;
   final String? tlsCertPath;
   final String? tlsKeyPath;
+  final bool mcpAllowCalls;
+  final bool mcpAllowPrefsWrite;
   final bool generatedSecret;
   final bool generatedEncryptionKey;
   final bool usedDefaultPassword;
@@ -128,6 +132,9 @@ class ServerConfig {
       webhookSecret: _nullIfEmpty(e['DIALLAD_WEBHOOK_SECRET']),
       tlsCertPath: _nullIfEmpty(e['DIALLAD_TLS_CERT']),
       tlsKeyPath: _nullIfEmpty(e['DIALLAD_TLS_KEY']),
+      mcpAllowCalls: (e['DIALLAD_MCP_ALLOW_CALLS'] ?? '').toLowerCase() == 'true',
+      mcpAllowPrefsWrite:
+          (e['DIALLAD_MCP_ALLOW_PREFS'] ?? '').toLowerCase() == 'true',
       generatedSecret: generated,
       generatedEncryptionKey: generatedEnc,
       usedDefaultPassword: usedDefaultPassword,

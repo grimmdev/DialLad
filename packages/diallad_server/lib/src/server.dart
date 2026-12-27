@@ -9,6 +9,7 @@ import 'package:shelf_web_socket/shelf_web_socket.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'config.dart';
+import 'mcp.dart';
 import 'secret_box.dart';
 import 'security.dart';
 import 'webhooks.dart';
@@ -29,6 +30,13 @@ class DialLadServer {
               url: config.webhookUrl,
               secret: config.webhookSecret,
             ) {
+    _mcp = McpHandler(
+      ooma: _ooma,
+      sip: _sip,
+      getCallState: () => _callState,
+      allowCalls: config.mcpAllowCalls,
+      allowPrefsWrite: config.mcpAllowPrefsWrite,
+    );
     _callSub = _sip.stateStream.listen(_onSipState);
   }
 
@@ -38,6 +46,7 @@ class DialLadServer {
   final SecretBox _secretBox;
   final File _stateFile;
   final WebhookDispatcher _webhooks;
+  late final McpHandler _mcp;
   final RateLimiter _loginLimiter = RateLimiter(maxAttempts: 8);
   final Set<WebSocketChannel> _wsClients = {};
   final DateTime _startedAt = DateTime.now().toUtc();
@@ -486,6 +495,12 @@ class DialLadServer {
       }
       await _sip.sendDtmf(digit);
       return _json({'sent': digit});
+    });
+
+    router.post('/mcp', (Request req) async {
+      final body = await _readJson(req);
+      final res = await _mcp.handleRequest(body);
+      return _json(res);
     });
 
     router.get(
