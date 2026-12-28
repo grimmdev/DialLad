@@ -135,6 +135,35 @@ class McpHandler {
     };
   }
 
+  List<Map<String, dynamic>> listResources() {
+    return const [
+      {
+        'uri': 'diallad://status',
+        'name': 'DialLad Status',
+        'description': 'Current Ooma account and SIP connection status.',
+        'mimeType': 'application/json',
+      },
+      {
+        'uri': 'diallad://calls',
+        'name': 'Recent Call Logs',
+        'description': 'Merged mobile and home call history (last 30 days).',
+        'mimeType': 'application/json',
+      },
+      {
+        'uri': 'diallad://voicemails',
+        'name': 'Voicemail Inbox',
+        'description': 'Voicemail metadata and transcripts.',
+        'mimeType': 'application/json',
+      },
+      {
+        'uri': 'diallad://contacts',
+        'name': 'Contacts',
+        'description': 'Synced Ooma address book entries.',
+        'mimeType': 'application/json',
+      },
+    ];
+  }
+
   Future<Map<String, dynamic>> handleRequest(Map<String, dynamic> req) async {
     final id = req['id'];
     final method = req['method'] as String? ?? '';
@@ -146,12 +175,37 @@ class McpHandler {
           return _ok(id, {
             'protocolVersion': protocolVersion,
             'serverInfo': {'name': 'diallad-server', 'version': '0.1.0'},
-            'capabilities': {'tools': {}},
+            'capabilities': {
+              'tools': {'listChanged': false},
+              'resources': {'listChanged': false},
+            },
           });
+        case 'ping':
+          return _ok(id, const {});
         case 'notifications/initialized':
           return _ok(id, const {});
         case 'tools/list':
           return _ok(id, {'tools': listTools()});
+        case 'resources/list':
+          return _ok(id, {'resources': listResources()});
+        case 'resources/read':
+          final uri = params['uri'] as String? ?? '';
+          final data = switch (uri) {
+            'diallad://status' => await _callTool('get_status', const {}),
+            'diallad://calls' => await _callTool('list_calls', const {}),
+            'diallad://voicemails' => await _callTool('list_voicemails', const {}),
+            'diallad://contacts' => await _callTool('list_contacts', const {}),
+            _ => throw ArgumentError('Unknown resource URI: $uri'),
+          };
+          return _ok(id, {
+            'contents': [
+              {
+                'uri': uri,
+                'mimeType': 'application/json',
+                'text': jsonEncode(data),
+              },
+            ],
+          });
         case 'tools/call':
           final name = params['name'] as String? ?? '';
           final args = (params['arguments'] as Map<String, dynamic>?) ?? const {};

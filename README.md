@@ -18,7 +18,27 @@
   </a>
 </p>
 
+<p align="center">
+  <a href="https://glama.ai/mcp/servers/grimmdev/DialLad">
+    <img src="https://glama.ai/mcp/servers/grimmdev/DialLad/badges/score.svg" alt="DialLab MCP server – quality and maintenance score on Glama" />
+  </a>
+</p>
+
 An open-source cross-platform client for Ooma Telo / Home (residential) built with Flutter and Dart. It brings your Ooma account to desktop and mobile with live calling, call history, voicemail, contacts, and account preferences.
+
+## Screenshots
+
+| Dashboard | Dialer |
+| --- | --- |
+| ![Dashboard](docs/screenshots/dashboard.png) | ![Dialer](docs/screenshots/dialer.png) |
+
+| Call Logs | Voicemail |
+| --- | --- |
+| ![Call Logs](docs/screenshots/calls.png) | ![Voicemail](docs/screenshots/voicemail.png) |
+
+| Contacts | Settings |
+| --- | --- |
+| ![Contacts](docs/screenshots/contacts.png) | ![Settings](docs/screenshots/settings.png) |
 
 ## Features
 

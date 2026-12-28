@@ -24,4 +24,4 @@ ENV DIALLAD_DATA_DIR=/data
 ENV DIALLAD_ADMIN_USER=admin
 ENV DIALLAD_ADMIN_PASSWORD=diallad
 EXPOSE 8080
-CMD ["/usr/local/bin/diallad_server"]
+ENTRYPOINT ["/usr/local/bin/diallad_server"]
