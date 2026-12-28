@@ -10,6 +10,7 @@ COPY packages/diallad_server /app/packages/diallad_server
 RUN dart compile exe bin/diallad_server.dart -o /app/diallad_server
 
 FROM debian:bookworm-slim
+LABEL io.modelcontextprotocol.server.name="io.github.grimmdev/diallad"
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system --create-home --uid 10001 diallad \

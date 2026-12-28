@@ -1,0 +1,47 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.grimmdev/diallad",
+  "title": "DialLad MCP Server",
+  "description": "MCP server for Ooma Telo / Home (residential) call logs, voicemails, contacts, preferences, and optional SIP call control.",
+  "version": "1.0.6",
+  "repository": {
+    "url": "https://github.com/grimmdev/DialLad",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "oci",
+      "identifier": "ghcr.io/grimmdev/diallad-server:1.0.6",
+      "transport": {
+        "type": "stdio"
+      },
+      "runtimeHint": "docker",
+      "environmentVariables": [
+        {
+          "name": "OOMA_ACCESS_TOKEN",
+          "description": "Ooma residential access token for call logs, voicemails, contacts, and settings.",
+          "isRequired": false,
+          "isSecret": true
+        },
+        {
+          "name": "OOMA_PHONE_NUMBER",
+          "description": "Optional 10-digit Ooma phone number hint.",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "DIALLAD_MCP_ALLOW_CALLS",
+          "description": "Set to 'true' to enable outbound/inbound SIP call control tools (defaults to 'false').",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "DIALLAD_MCP_ALLOW_PREFS",
+          "description": "Set to 'true' to enable preference write tools (defaults to 'false').",
+          "isRequired": false,
+          "isSecret": false
+        }
+      ]
+    }
+  ]
+}
