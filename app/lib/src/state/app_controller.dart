@@ -12,8 +12,7 @@ import 'package:ooma_client/ooma_client.dart';
 import 'android_audio_io.dart';
 import 'local_mcp_server.dart';
 import 'session_store.dart';
-import 'whisper_model_manager.dart';
-import 'whisper_transcriber.dart';
+import 'whistle_manager.dart';
 import 'windows_mp3_player.dart';
 
 enum AppTab { dashboard, dialer, calls, voicemail, contacts, settings }
@@ -200,17 +199,76 @@ class AppController extends ChangeNotifier {
     );
   }
 
-  final WhisperModelManager _whisper = WhisperModelManager();
+  final WhistleManager _whisper = WhistleManager();
   final Map<String, String> _localTranscripts = {};
   final Map<String, String> _transcriptErrors = {};
   final Set<String> _transcribingIds = {};
+  bool _liveCaptionsEnabled = true;
+  final List<int> _livePcmBuf = [];
+  bool _liveCaptionBusy = false;
+  String _liveCaptionText = '';
 
-  bool get whisperSupported => WhisperModelManager.isSupported;
+  bool get whisperSupported => WhistleManager.isSupported;
   bool get whisperReady => _whisper.isReady;
   bool get whisperDownloading => _whisper.isDownloading;
   double get whisperProgress => _whisper.progress;
+  String get whisperStage => _whisper.stage;
   String? get whisperError => _whisper.error;
   String? get whisperModelPath => _whisper.modelPath;
+  bool get liveCaptionsEnabled => _liveCaptionsEnabled;
+  String get liveCaptionText => _liveCaptionText;
+
+  void setLiveCaptionsEnabled(bool enabled) {
+    _liveCaptionsEnabled = enabled;
+    if (!enabled) {
+      _livePcmBuf.clear();
+      _liveCaptionText = '';
+    }
+    notifyListeners();
+  }
+
+  void _onRemoteCallPcm(Int16List pcm) {
+    if (!_liveCaptionsEnabled ||
+        !_whisper.isReady ||
+        _callState != CallState.active) {
+      return;
+    }
+    _livePcmBuf.addAll(pcm);
+    // Process ~3 seconds of 8 kHz mono caller audio per chunk.
+    if (_livePcmBuf.length < 24000 || _liveCaptionBusy) return;
+    final chunk = List<int>.from(_livePcmBuf);
+    _livePcmBuf.clear();
+    _liveCaptionBusy = true;
+    unawaited(_transcribeLiveChunk(chunk));
+  }
+
+  Future<void> _transcribeLiveChunk(List<int> pcmSamples) async {
+    final path =
+        '${Directory.systemTemp.path}${Platform.pathSeparator}diallad_live_chunk.wav';
+    try {
+      final wav = await WhistleManager.writePcmWav(path, pcmSamples);
+      final res = await _whisper.transcribeWav(wav.path);
+      final line = res.text?.trim() ?? '';
+      if (line.isNotEmpty && _callState == CallState.active) {
+        _liveCaptionText = _liveCaptionText.isEmpty
+            ? line
+            : '$_liveCaptionText $line';
+        // Keep the rolling caption compact in the dialer UI.
+        if (_liveCaptionText.length > 260) {
+          _liveCaptionText =
+              _liveCaptionText.substring(_liveCaptionText.length - 260).trimLeft();
+        }
+        notifyListeners();
+      }
+    } catch (_) {
+    } finally {
+      _liveCaptionBusy = false;
+      try {
+        final f = File(path);
+        if (await f.exists()) await f.delete();
+      } catch (_) {}
+    }
+  }
 
   String? voicemailTranscript(OomaVoicemail vm) {
     final server = vm.transcript?.trim();
@@ -228,8 +286,8 @@ class AppController extends ChangeNotifier {
     if (_transcribingIds.contains(vm.id)) return;
     if (!_whisper.isReady || _whisper.modelPath == null) {
       _transcriptErrors[vm.id] = _whisper.isDownloading
-          ? 'Whisper model is still downloading (${(_whisper.progress * 100).round()}%).'
-          : 'Whisper model is not ready yet.';
+          ? 'Whistle is still downloading (${(_whisper.progress * 100).round()}%).'
+          : 'Whistle speech engine is not ready yet.';
       notifyListeners();
       return;
     }
@@ -258,10 +316,7 @@ class AppController extends ChangeNotifier {
         await File(ownedTempPath).writeAsBytes(audio.bytes, flush: true);
       }
 
-      final res = await WhisperTranscriber.transcribeFile(
-        audioPath: ownedTempPath,
-        modelPath: _whisper.modelPath!,
-      );
+      final res = await _whisper.transcribeFile(ownedTempPath);
       if (res.text != null) {
         _localTranscripts[vm.id] = res.text!;
         unawaited(_sessionStore.saveTranscripts(_localTranscripts));
@@ -283,7 +338,7 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> ensureWhisperModel() =>
-      _whisper.ensureModel(onChanged: notifyListeners);
+      _whisper.ensureReady(onChanged: notifyListeners);
 
   final OomaClient _client;
   final CallEngine _callEngine;
@@ -344,6 +399,8 @@ class AppController extends ChangeNotifier {
         _recording = false;
         if (next == CallState.ended) {
           _dialBuffer = '';
+          _livePcmBuf.clear();
+          _liveCaptionText = '';
         }
         if (_speakerphone) {
           _speakerphone = false;
@@ -359,6 +416,7 @@ class AppController extends ChangeNotifier {
       notifyListeners();
     });
     if (engine is SipCallEngine) {
+      engine.onRemotePcm = _onRemoteCallPcm;
       _sipLogSub = engine.logStream.listen((line) {
         _sipLogs.add(line);
         if (_sipLogs.length > 40) {

@@ -86,10 +86,15 @@ SdpAudioEndpoint? parseSdpAudioEndpoint(String sdp) {
 
 /// Pure-Dart UDP RTP session carrying G.711 PCMU (PT=0) audio frames.
 class RtpSession {
-  RtpSession({AudioIO? audioIO, this.onMediaTimeout}) : _audioIO = audioIO;
+  RtpSession({
+    AudioIO? audioIO,
+    this.onMediaTimeout,
+    this.onRemotePcm,
+  }) : _audioIO = audioIO;
 
   final AudioIO? _audioIO;
   final void Function()? onMediaTimeout;
+  final void Function(Int16List pcmSamples)? onRemotePcm;
   final WavRecorder _recorder = WavRecorder();
   final _random = Random.secure();
 
@@ -226,6 +231,7 @@ class RtpSession {
       _lastPacketAt = DateTime.now();
       final pcm = _applyGain(G711Mulaw.decode(mulaw), _speakerGain);
       _recorder.addSamples(pcm);
+      onRemotePcm?.call(pcm);
       _audioIO?.playSamples(pcm);
     }
   }

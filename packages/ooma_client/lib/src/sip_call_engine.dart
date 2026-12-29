@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 
@@ -26,7 +27,15 @@ class SipCallEngine implements CallEngine {
     _rtp = RtpSession(
       audioIO: audioIO ?? createPlatformAudioIO(),
       onMediaTimeout: _onRtpTimeout,
+      onRemotePcm: _handleRemotePcm,
     );
+  }
+
+  /// Optional listener invoked with decoded 8 kHz mono caller PCM frames.
+  void Function(Int16List pcmSamples)? onRemotePcm;
+
+  void _handleRemotePcm(Int16List pcm) {
+    onRemotePcm?.call(pcm);
   }
 
   // Optional factory reserved for custom socket injection in tests.

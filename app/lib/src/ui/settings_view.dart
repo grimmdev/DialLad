@@ -7,7 +7,6 @@ import 'package:ooma_client/ooma_client.dart';
 
 import '../state/app_controller.dart';
 import '../state/update_checker.dart';
-import '../state/whisper_model_manager.dart';
 import 'permissions_sheet.dart';
 import 'update_dialog.dart';
 
@@ -893,43 +892,57 @@ class _SettingsViewState extends State<SettingsView> {
         if (c.whisperSupported) ...[
           const SizedBox(height: 16),
           Card(
-            child: ListTile(
-              leading: Icon(
-                c.whisperReady
-                    ? Icons.graphic_eq
-                    : Icons.cloud_download_outlined,
-                color: c.whisperReady ? Colors.green : theme.colorScheme.primary,
-              ),
-              title: const Text('On-Device Voicemail Model (Whisper)'),
-              subtitle: c.whisperDownloading
-                  ? Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const SizedBox(height: 4),
-                        LinearProgressIndicator(
-                          value: c.whisperProgress > 0
-                              ? c.whisperProgress
-                              : null,
+            child: Column(
+              children: [
+                ListTile(
+                  leading: Icon(
+                    c.whisperReady
+                        ? Icons.graphic_eq
+                        : Icons.cloud_download_outlined,
+                    color: c.whisperReady
+                        ? Colors.green
+                        : theme.colorScheme.primary,
+                  ),
+                  title: const Text('On-Device Speech'),
+                  subtitle: c.whisperDownloading
+                      ? Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const SizedBox(height: 4),
+                            LinearProgressIndicator(
+                              value: c.whisperProgress > 0
+                                  ? c.whisperProgress
+                                  : null,
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'Downloading... (${(c.whisperProgress * 100).round()}%)',
+                            ),
+                          ],
+                        )
+                      : Text(
+                          c.whisperReady
+                              ? 'Ready'
+                              : (c.whisperError != null
+                                  ? 'Download failed: ${c.whisperError}'
+                                  : 'Not downloaded yet'),
                         ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Downloading ${WhisperModelManager.modelFileName} (${(c.whisperProgress * 100).round()}%)',
-                        ),
-                      ],
-                    )
-                  : Text(
-                      c.whisperReady
-                          ? 'Ready (${WhisperModelManager.modelFileName})'
-                          : (c.whisperError != null
-                              ? 'Download failed: ${c.whisperError}'
-                              : 'Not downloaded yet'),
-                    ),
-              trailing: (!c.whisperReady && !c.whisperDownloading)
-                  ? TextButton(
-                      onPressed: c.ensureWhisperModel,
-                      child: const Text('Download'),
-                    )
-                  : null,
+                  trailing: (!c.whisperReady && !c.whisperDownloading)
+                      ? TextButton(
+                          onPressed: c.ensureWhisperModel,
+                          child: const Text('Download'),
+                        )
+                      : null,
+                ),
+                SwitchListTile(
+                  title: const Text('Live Call Captions'),
+                  subtitle: const Text(
+                    'Transcribe incoming caller speech during active calls',
+                  ),
+                  value: c.liveCaptionsEnabled,
+                  onChanged: c.setLiveCaptionsEnabled,
+                ),
+              ],
             ),
           ),
         ],
