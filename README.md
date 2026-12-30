@@ -19,6 +19,9 @@
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT License" />
   </a>
+  <a href="https://ko-fi.com/grimmdev">
+    <img src="https://img.shields.io/badge/support-Ko--fi-FF5E5B" alt="Ko-fi" />
+  </a>
 </p>
 
 <p align="center">
