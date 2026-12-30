@@ -1,4 +1,4 @@
-package io.loperlabs.diallad
+package io.grimmdev.diallad
 
 import android.Manifest
 import android.app.Activity
@@ -33,12 +33,12 @@ import javax.crypto.spec.GCMParameterSpec
 
 class MainActivity : FlutterActivity() {
     companion object {
-        private const val AUDIO_CHANNEL = "io.loperlabs.diallad/audio"
-        private const val PICKER_CHANNEL = "io.loperlabs.diallad/picker"
-        private const val STORAGE_CHANNEL = "io.loperlabs.diallad/storage"
-        private const val SERVICE_CHANNEL = "io.loperlabs.diallad/service"
-        private const val PERMS_CHANNEL = "io.loperlabs.diallad/permissions"
-        private const val LAUNCHER_CHANNEL = "io.loperlabs.diallad/launcher"
+        private const val AUDIO_CHANNEL = "io.grimmdev.diallad/audio"
+        private const val PICKER_CHANNEL = "io.grimmdev.diallad/picker"
+        private const val STORAGE_CHANNEL = "io.grimmdev.diallad/storage"
+        private const val SERVICE_CHANNEL = "io.grimmdev.diallad/service"
+        private const val PERMS_CHANNEL = "io.grimmdev.diallad/permissions"
+        private const val LAUNCHER_CHANNEL = "io.grimmdev.diallad/launcher"
         private const val KEY_ALIAS = "diallad_session_aes256"
         private const val REQ_PICK_FOLDER = 9101
         private const val REQ_NOTIF_PERM = 9102

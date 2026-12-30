@@ -31,7 +31,7 @@ class UpdateInfo {
 /// Checks GitHub Releases for a newer version of DialLad on Windows, Linux,
 /// and Android. Returns `null` when up to date, offline, or unsupported.
 class UpdateChecker {
-  static const _launcherChannel = MethodChannel('io.loperlabs.diallad/launcher');
+  static const _launcherChannel = MethodChannel('io.grimmdev.diallad/launcher');
 
   static String normalizeVersion(String raw) {
     final trimmed = raw.trim();

@@ -284,7 +284,7 @@ bool FlutterWindow::OnCreate() {
   AddTrayIcon(GetHandle());
 
   auto channel = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
-      flutter_controller_->engine()->messenger(), "io.loperlabs.diallad/tray",
+      flutter_controller_->engine()->messenger(), "io.grimmdev.diallad/tray",
       &flutter::StandardMethodCodec::GetInstance());
   channel->SetMethodCallHandler(
       [this](const auto& call, auto result) {

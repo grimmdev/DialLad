@@ -5,7 +5,7 @@ import 'package:ooma_client/ooma_client.dart';
 
 /// Android `AudioTrack` + `AudioRecord` two-way audio bridge via `MethodChannel`.
 class AndroidAudioIO implements AudioIO {
-  static const _channel = MethodChannel('io.loperlabs.diallad/audio');
+  static const _channel = MethodChannel('io.grimmdev.diallad/audio');
   bool _started = false;
   bool _muted = false;
   void Function(Int16List pcmSamples)? _onMic;
@@ -77,13 +77,13 @@ class AndroidAudioIO implements AudioIO {
 
 /// Opens Android's native system folder picker (`ACTION_OPEN_DOCUMENT_TREE`).
 Future<String?> pickAndroidFolder() async {
-  const picker = MethodChannel('io.loperlabs.diallad/picker');
+  const picker = MethodChannel('io.grimmdev.diallad/picker');
   return picker.invokeMethod<String>('pickFolder');
 }
 
 /// Manages the Android foreground service & incoming call heads-up notification.
 class AndroidBackgroundService {
-  static const _channel = MethodChannel('io.loperlabs.diallad/service');
+  static const _channel = MethodChannel('io.grimmdev.diallad/service');
 
   static Future<void> start() => _channel.invokeMethod<void>('startForeground');
 
@@ -117,7 +117,7 @@ class AndroidPermissionStatus {
 
 /// Checks and requests Android runtime permissions via `MethodChannel`.
 class AndroidPermissions {
-  static const _channel = MethodChannel('io.loperlabs.diallad/permissions');
+  static const _channel = MethodChannel('io.grimmdev.diallad/permissions');
 
   static Future<AndroidPermissionStatus> getStatus() async {
     final map = await _channel.invokeMapMethod<dynamic, dynamic>('getStatus');

@@ -1,0 +1,27 @@
+{
+  "version": "1.0.8",
+  "description": "Open-source cross-platform client for Ooma Telo / Home",
+  "homepage": "https://github.com/grimmdev/DialLad",
+  "license": "MIT",
+  "architecture": {
+    "64bit": {
+      "url": "https://github.com/grimmdev/DialLad/releases/download/v1.0.8/diallad-windows-x64.zip",
+      "hash": ""
+    }
+  },
+  "bin": "diallad_app.exe",
+  "shortcuts": [
+    [
+      "diallad_app.exe",
+      "DialLad"
+    ]
+  ],
+  "checkver": "github",
+  "autoupdate": {
+    "architecture": {
+      "64bit": {
+        "url": "https://github.com/grimmdev/DialLad/releases/download/v$version/diallad-windows-x64.zip"
+      }
+    }
+  }
+}

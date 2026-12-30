@@ -1,0 +1,36 @@
+repository: https://github.com/grimmdev/DialLad
+release_source: https://github.com/grimmdev/DialLad
+release_filter: '^v[0-9]+\.[0-9]+\.[0-9]+$'
+match: 'diallad-android-arm64-v8a\.apk$'
+
+name: DialLad
+summary: Open-source cross-platform client for Ooma Telo / Home
+description: |
+  DialLad is an open-source cross-platform client for Ooma Telo / Home
+  residential accounts built with Flutter and Dart.
+
+  Features:
+  - Outbound and inbound SIP calling with mute and local call recording
+  - Two-way G.711 PCMU audio on Windows and Android with SRTP support
+  - Merged mobile and home call logs, voicemail inbox, and contacts
+  - Live Ooma settings, call blocking, forwarding, and quiet hours
+  - Optional localhost/server MCP support for automation
+license: MIT
+website: https://github.com/grimmdev/DialLad
+tags:
+  - voip
+  - sip
+  - ooma
+  - calling
+
+icon: ./app/assets/icon/diallad_icon.png
+images:
+  - ./docs/screenshots/dashboard.png
+  - ./docs/screenshots/dialer.png
+  - ./docs/screenshots/calls.png
+  - ./docs/screenshots/voicemail.png
+  - ./docs/screenshots/contacts.png
+  - ./docs/screenshots/settings.png
+
+metadata_sources:
+  - github

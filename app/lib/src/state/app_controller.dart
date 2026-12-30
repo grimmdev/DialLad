@@ -144,7 +144,7 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  static const _trayChannel = MethodChannel('io.loperlabs.diallad/tray');
+  static const _trayChannel = MethodChannel('io.grimmdev.diallad/tray');
 
   void _syncWindowsTrayTheme() {
     if (kIsWeb || !Platform.isWindows) return;

@@ -55,7 +55,7 @@ class SavedAppPrefs {
 }
 
 class SessionStore {
-  static const _storageChannel = MethodChannel('io.loperlabs.diallad/storage');
+  static const _storageChannel = MethodChannel('io.grimmdev.diallad/storage');
   String? _cachedAndroidDir;
 
   Future<File?> _file([String baseName = 'session']) async {

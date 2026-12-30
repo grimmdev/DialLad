@@ -24,7 +24,22 @@
   </a>
 </p>
 
+<p align="center">
+  <a href="https://zapstore.dev/apps/io.grimmdev.diallad"><img src="https://zapstore.dev/public/get-it-on-zapstore.svg" alt="Get it on Zapstore" height="48"></a>
+  <a href="https://github.com/grimmdev/DialLad/blob/master/bucket/diallad.json"><img src="docs/badges/scoop.svg" alt="Install with Scoop" height="48"></a>
+</p>
+
 An open-source cross-platform client for Ooma Telo / Home (residential) built with Flutter and Dart. It brings your Ooma account to desktop and mobile with live calling, call history, voicemail, contacts, and account preferences.
+
+## Install
+
+- **All platforms (including Linux):** [GitHub Releases](https://github.com/grimmdev/DialLad/releases/latest)
+- **Android (Zapstore):** [Zapstore](https://zapstore.dev/apps/io.grimmdev.diallad) (`io.grimmdev.diallad`)
+- **Windows (Scoop):**
+  ```powershell
+  scoop bucket add diallad https://github.com/grimmdev/DialLad
+  scoop install diallad
+  ```
 
 ## Screenshots
 

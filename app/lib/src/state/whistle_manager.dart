@@ -13,7 +13,7 @@ class WhistleManager {
   static const String cactusVersion = '4.2.2';
   static const String modelUrl =
       'https://huggingface.co/Cactus-Compute/whistle/resolve/main/whistle.cact';
-  static const _storageChannel = MethodChannel('io.loperlabs.diallad/storage');
+  static const _storageChannel = MethodChannel('io.grimmdev.diallad/storage');
 
   bool _downloading = false;
   double _progress = 0.0;

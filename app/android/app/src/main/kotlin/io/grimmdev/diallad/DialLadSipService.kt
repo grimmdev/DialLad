@@ -1,4 +1,4 @@
-package io.loperlabs.diallad
+package io.grimmdev.diallad
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -16,9 +16,9 @@ class DialLadSipService : Service() {
     companion object {
         const val CHANNEL_STATUS = "diallad_sip_status"
         const val CHANNEL_CALLS = "diallad_incoming_calls"
-        const val ACTION_START = "io.loperlabs.diallad.action.START"
-        const val ACTION_STOP = "io.loperlabs.diallad.action.STOP"
-        const val ACTION_INCOMING = "io.loperlabs.diallad.action.INCOMING"
+        const val ACTION_START = "io.grimmdev.diallad.action.START"
+        const val ACTION_STOP = "io.grimmdev.diallad.action.STOP"
+        const val ACTION_INCOMING = "io.grimmdev.diallad.action.INCOMING"
         const val EXTRA_CALLER = "caller"
         private const val STATUS_NOTIF_ID = 1001
         private const val CALL_NOTIF_ID = 1002

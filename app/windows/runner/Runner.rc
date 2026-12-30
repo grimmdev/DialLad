@@ -89,7 +89,7 @@ BEGIN
     BEGIN
         BLOCK "040904e4"
         BEGIN
-            VALUE "CompanyName", "io.loperlabs" "\0"
+            VALUE "CompanyName", "io.grimmdev" "\0"
             VALUE "FileDescription", "DialLad" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "DialLad" "\0"
