@@ -11,6 +11,9 @@
   <a href="https://github.com/grimmdev/DialLad/releases">
     <img src="https://img.shields.io/github/v/release/grimmdev/DialLad?include_prereleases" alt="Latest Release" />
   </a>
+  <a href="https://github.com/grimmdev/DialLad/releases">
+    <img src="https://img.shields.io/github/downloads/grimmdev/DialLad/total?label=downloads" alt="Total Downloads" />
+  </a>
   <img src="https://img.shields.io/badge/platforms-Windows%20%7C%20Android%20%7C%20Linux%20%7C%20Docker-0F766E" alt="Platforms" />
   <img src="https://img.shields.io/badge/Flutter-3.41%2B-02569B?logo=flutter&logoColor=white" alt="Flutter" />
   <a href="LICENSE">
