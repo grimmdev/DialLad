@@ -6,7 +6,7 @@
   "architecture": {
     "64bit": {
       "url": "https://github.com/grimmdev/DialLad/releases/download/v1.0.8/diallad-windows-x64.zip",
-      "hash": ""
+      "hash": "8e67239ac9eecbb2bea70067eacb7dd52b3a2ff4dd242d0eba777785ab73c418"
     }
   },
   "bin": "diallad_app.exe",
