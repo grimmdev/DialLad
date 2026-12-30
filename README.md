@@ -47,6 +47,12 @@ An open-source cross-platform client for Ooma Telo / Home (residential) built wi
   scoop install diallad
   ```
 
+## Demo
+
+| Desktop | Mobile |
+| :---: | :---: |
+| ![DialLad desktop demo](docs/demo/diallad-desktop.gif) | <img src="docs/demo/diallad-mobile.gif" alt="DialLad mobile demo" width="260" /> |
+
 ## Screenshots
 
 | Dashboard | Dialer |
